@@ -52,6 +52,7 @@ Module Wrapgr_mod
   Use Hamiltonian_main
   Use Hop_mod
   use upgrade_mod
+  use upgrade_submatrix_mod
   use Langevin_HMC_mod
 
   Implicit none
@@ -127,6 +128,19 @@ Contains
        CALL HOP_MOD_mmthr   (GR(:,:,nf), nf, ntau1 )
        CALL HOP_MOD_mmthl_m1(GR(:,:,nf), nf, ntau1 )
     Enddo
+    If ( Submatrix_active ) then
+       ! (a) wrap ALL operators of the slice with their OLD fields
+       Do n = Nt_sequential_start, Nt_sequential_end
+          HS_Field = nsigma%f(n,ntau1)
+          N_type = 1
+          Do nf_eff = 1, N_FL_eff
+             nf = Calc_Fl_map(nf_eff)
+             Call Op_Wrapup(Gr(:,:,nf),Op_V(n,nf),HS_Field,Ndim,N_type,ntau1)
+          enddo
+       enddo
+       ! (b) all sequential updates of the slice, in blocks
+       Call Upgrade_submatrix_slice(GR, ntau1, PHASE, Propose_S0, Nt_sequential_start, Nt_sequential_end, +1)
+    Else
     Do n = Nt_sequential_start,Nt_sequential_end
        L_MALA = Sequential_MALA .and. Op_V(n,1)%type == 3
        Do nf_eff = 1, N_FL_eff
@@ -214,6 +228,7 @@ Contains
 
        endif
     Enddo
+    Endif
 
     if (Nt_sequential_end >= Nt_sequential_start) then 
       m         = Nt_sequential_end
@@ -294,6 +309,19 @@ Contains
     if ( N_Global_tau > 0 .or. N_Global_tau_MALA > 0 ) Call Wrapgr_PlaceGR(GR,m, m1, ntau)
 
     
+    If ( Submatrix_active ) then
+       ! (a) all sequential updates (G(ntau) already contains every operator of slice ntau)
+       Call Upgrade_submatrix_slice(GR, ntau, PHASE, Propose_S0, Nt_sequential_start, Nt_sequential_end, -1)
+       ! (b) unwrap ALL operators with their NEW fields
+       Do n = Nt_sequential_end, Nt_sequential_start, -1
+          HS_Field = nsigma%f(n,ntau)
+          N_type = 1
+          Do nf_eff = 1, N_FL_eff
+             nf = Calc_Fl_map(nf_eff)
+             Call Op_Wrapdo(Gr(:,:,nf),Op_V(n,nf),HS_Field,Ndim,N_type,ntau)
+          enddo
+       enddo
+    Else
     Do n =  Nt_sequential_end, Nt_sequential_start, -1
        L_MALA = Sequential_MALA .and. Op_V(n,1)%type == 3
        if (L_MALA) then
@@ -394,6 +422,7 @@ Contains
           Call Op_Wrapdo( Gr(:,:,nf), Op_V(n,nf), HS_Field, Ndim, N_Type, ntau )
        enddo
     enddo
+    Endif
     DO nf_eff = 1,N_FL_eff
        nf=Calc_Fl_map(nf_eff)
        Call Hop_mod_mmthl   (GR(:,:,nf), nf,ntau)
