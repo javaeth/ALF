@@ -53,6 +53,7 @@ Module Wrapgr_mod
   Use Hop_mod
   use upgrade_mod
   use upgrade_submatrix_mod
+  use upgrade_delayed_mod
   use Langevin_HMC_mod
 
   Implicit none
@@ -128,7 +129,7 @@ Contains
        CALL HOP_MOD_mmthr   (GR(:,:,nf), nf, ntau1 )
        CALL HOP_MOD_mmthl_m1(GR(:,:,nf), nf, ntau1 )
     Enddo
-    If ( Submatrix_active ) then
+    If ( Submatrix_active .or. Delayed_active ) then
        ! (a) wrap ALL operators of the slice with their OLD fields
        Do n = Nt_sequential_start, Nt_sequential_end
           HS_Field = nsigma%f(n,ntau1)
@@ -138,8 +139,12 @@ Contains
              Call Op_Wrapup(Gr(:,:,nf),Op_V(n,nf),HS_Field,Ndim,N_type,ntau1)
           enddo
        enddo
-       ! (b) all sequential updates of the slice, in blocks
-       Call Upgrade_submatrix_slice(GR, ntau1, PHASE, Propose_S0, Nt_sequential_start, Nt_sequential_end, +1)
+       ! (b) all sequential updates of the slice
+       If ( Submatrix_active ) then
+          Call Upgrade_submatrix_slice(GR, ntau1, PHASE, Propose_S0, Nt_sequential_start, Nt_sequential_end, +1)
+       Else
+          Call Upgrade_delayed_slice  (GR, ntau1, PHASE, Propose_S0, Nt_sequential_start, Nt_sequential_end, +1)
+       Endif
     Else
     Do n = Nt_sequential_start,Nt_sequential_end
        L_MALA = Sequential_MALA .and. Op_V(n,1)%type == 3
@@ -309,9 +314,13 @@ Contains
     if ( N_Global_tau > 0 .or. N_Global_tau_MALA > 0 ) Call Wrapgr_PlaceGR(GR,m, m1, ntau)
 
     
-    If ( Submatrix_active ) then
+    If ( Submatrix_active .or. Delayed_active ) then
        ! (a) all sequential updates (G(ntau) already contains every operator of slice ntau)
-       Call Upgrade_submatrix_slice(GR, ntau, PHASE, Propose_S0, Nt_sequential_start, Nt_sequential_end, -1)
+       If ( Submatrix_active ) then
+          Call Upgrade_submatrix_slice(GR, ntau, PHASE, Propose_S0, Nt_sequential_start, Nt_sequential_end, -1)
+       Else
+          Call Upgrade_delayed_slice  (GR, ntau, PHASE, Propose_S0, Nt_sequential_start, Nt_sequential_end, -1)
+       Endif
        ! (b) unwrap ALL operators with their NEW fields
        Do n = Nt_sequential_end, Nt_sequential_start, -1
           HS_Field = nsigma%f(n,ntau)
