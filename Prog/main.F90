@@ -130,6 +130,7 @@ Program Main
         Use Global_mod
         Use UDV_State_mod
         Use Wrapgr_mod
+        Use upgrade_submatrix_mod
         Use Fields_mod
         Use WaveFunction_mod
         use entanglement_mod
@@ -500,6 +501,8 @@ Program Main
         endif 
         Call check_MALA_variables()
         Call check_update_schemes_compatibility()
+        Call Upgrade_submatrix_init(get_Submatrix(), get_N_submatrix(), &
+             &                      get_Nt_sequential_start(), get_Nt_sequential_end())
 
         if ( get_Sequential_MALA() .or. get_Global_tau_MALA_moves() ) then
          Do n = 1,N_op
@@ -535,6 +538,9 @@ Program Main
                Write(50,*)  '-------  Space-sequential Time-sequential moves -------' 
                Write(50,*) 'Nt_sequential_start: ', get_Nt_sequential_start()
                Write(50,*) 'Nt_sequential_end  : ', get_Nt_sequential_end()
+               If (get_Submatrix()) then
+                  Write(50,*) 'Submatrix updates  : block size N_submatrix = ', get_N_submatrix()
+               endif
                If (get_Sequential_MALA()) then 
                   Write(50,*) 'MALA Update          '
                   Write(50,*) 'delta_t            : ', get_Delta_t_MALA_sequential() 
@@ -1030,6 +1036,7 @@ Program Main
         If (get_N_Global_tau() > 0 .or. get_N_Global_tau_MALA() > 0 .or. get_Sequential_MALA()) then
            Call Wrapgr_dealloc
         endif
+        Call Upgrade_submatrix_dealloc
         do nf = 1, N_FL
           do n = 1, size(OP_V,1)
             call Op_clear(Op_V(n,nf),Op_V(n,nf)%N)
