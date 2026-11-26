@@ -61,6 +61,8 @@ Amplitude           = 1.d0  ! For update of  type=3,4  fields
 Sequential_MALA           = .F.  ! Sequential MALA updates. Requires continuous fields
 Submatrix                 = .F.  ! Submatrix (block-deferred) sequential updates
 N_submatrix               = 64   ! Block size for submatrix updates
+Delayed                   = .F.  ! Delayed (low-rank deferred) sequential updates
+N_delayed                 = 32   ! Delay rank for delayed updates
 Delta_t_MALA_sequential   = 0.1d0 ! Time step for sequential MALA updates
 Max_Force_MALA_sequential = 1.d0 ! Maximum force for sequential MALA updates
 
