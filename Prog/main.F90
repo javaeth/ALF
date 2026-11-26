@@ -131,6 +131,7 @@ Program Main
         Use UDV_State_mod
         Use Wrapgr_mod
         Use upgrade_submatrix_mod
+        Use upgrade_delayed_mod
         Use Fields_mod
         Use WaveFunction_mod
         use entanglement_mod
@@ -503,6 +504,8 @@ Program Main
         Call check_update_schemes_compatibility()
         Call Upgrade_submatrix_init(get_Submatrix(), get_N_submatrix(), &
              &                      get_Nt_sequential_start(), get_Nt_sequential_end())
+        Call Upgrade_delayed_init(get_Delayed(), get_N_delayed(), &
+             &                    get_Nt_sequential_start(), get_Nt_sequential_end())
 
         if ( get_Sequential_MALA() .or. get_Global_tau_MALA_moves() ) then
          Do n = 1,N_op
@@ -540,6 +543,9 @@ Program Main
                Write(50,*) 'Nt_sequential_end  : ', get_Nt_sequential_end()
                If (get_Submatrix()) then
                   Write(50,*) 'Submatrix updates  : block size N_submatrix = ', get_N_submatrix()
+               endif
+               If (get_Delayed()) then
+                  Write(50,*) 'Delayed updates    : delay rank N_delayed = ', get_N_delayed()
                endif
                If (get_Sequential_MALA()) then 
                   Write(50,*) 'MALA Update          '
@@ -1037,6 +1043,7 @@ Program Main
            Call Wrapgr_dealloc
         endif
         Call Upgrade_submatrix_dealloc
+        Call Upgrade_delayed_dealloc
         do nf = 1, N_FL
           do n = 1, size(OP_V,1)
             call Op_clear(Op_V(n,nf),Op_V(n,nf)%N)
