@@ -96,6 +96,7 @@
       
       Type (Lattice),        target :: Latt
       Type (Unit_cell),      target :: Latt_unit
+      Type (Unit_cell),      target :: Latt_unit_flux   ! one orbital per plaquette type (flux correlator)
       Logical                :: One_dimensional
       Integer, allocatable   :: List(:,:), Invlist(:,:)  ! For orbital structure of Unit cell
       real (Kind=Kind(0.d0)) :: Zero = Eps_small
@@ -663,53 +664,84 @@
 
           Implicit none
           Integer, Intent(In) :: Ltau
-          Integer    ::  i, N, Nt
+          Integer    ::  i, N, Nt, p, e, k, nc, J, dx, dy, nscal
+          Integer    ::  dd(2)
+          Real (Kind=Kind(0.d0)) :: c(2)
+          Logical    :: found
           Character (len=64) ::  Filename
           Character (len=:), allocatable ::  Channel
 
-          ! Scalar observables
-          Allocate ( Obs_scal(4) )
+          ! Scalar observables: Part, Kin, X, Flux (N_ptype), Flux_abs (N_ptype), Q, [Pot if Ham_U/=0]
+          nscal = 6
+          If ( Abs(Ham_U) > Zero ) nscal = 7
+          Allocate ( Obs_scal(nscal) )
           Do I = 1,Size(Obs_scal,1)
              select case (I)
              case (1)
-                N = 1;   Filename ="Part"
+                N = 1;       Filename ="Part"
              case (2)
-                N = 1;   Filename ="Flux"
+                N = 1;       Filename ="Kin"
              case (3)
-                N = 1;   Filename ="X"
+                N = 1;       Filename ="X"
              case (4)
-                N = 1;   Filename ="Q"
+                N = N_ptype; Filename ="Flux"
+             case (5)
+                N = N_ptype; Filename ="Flux_abs"
+             case (6)
+                N = 1;       Filename ="Q"
+             case (7)
+                N = 1;       Filename ="Pot"
              case default
                 Write(6,*) ' Error in Alloc_obs '
              end select
              Call Obser_Vec_make(Obs_scal(I),N,Filename)
           enddo
 
+          ! Flux unit cell: one orbital per plaquette type, at the centroid of its corners.
+          ! Every corner is the start or end point of two edges of the plaquette, so the mean of
+          ! all edge end points is the centroid. Corner offsets come from the neighbour table of cell 1.
+          Latt_unit_flux%Norb    = N_ptype
+          Latt_unit_flux%N_coord = Latt_unit%N_coord
+          Allocate ( Latt_unit_flux%Orb_pos_p(N_ptype,2) )
+          Latt_unit_flux%Orb_pos_p = 0.d0
+          If ( Abs(Ham_TZ2) > Zero ) then
+             Do p = 1,N_ptype
+                c = 0.d0
+                Do e = 1,N_edge
+                   nc = Plaq_op(1,p,e)
+                   Do k = 1,2
+                      J = Op_sites(nc,k)
+                      found = .false.
+                      Do dx = -1,1
+                         Do dy = -1,1
+                            If ( .not. found .and. Latt%nnlist(1,dx,dy) == J ) then
+                               dd = [dx,dy]
+                               found = .true.
+                            endif
+                         Enddo
+                      Enddo
+                      c = c + dd
+                   Enddo
+                Enddo
+                c = c/(2.d0*N_edge)
+                Latt_unit_flux%Orb_pos_p(p,:) = c(1)*Latt%a1_p + c(2)*Latt%a2_p
+             Enddo
+          Endif
 
-          ! Equal time correlators
-          ! Equal time correlators
-          Allocate ( Obs_eq(4) )
-          Do I = 1,Size(Obs_eq,1)
-             select case (I)
-             case (1)
-                Filename ="SpinZ"
-             case (2)
-                Filename ="Den"
-             case (3)
-                Filename ="Green"
-             case (4)
-                Filename ="Q"
-             case default
-                Write(6,*) ' Error in Alloc_obs '
-             end select
-             Nt = 1
-             Channel = '--'
-             Call Obser_Latt_make(Obs_eq(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
-          enddo
+          ! Equal time correlators: Green, SpinZ, Den (predefined), Pair, Flux, Q
+          Allocate ( Obs_eq(6) )
+          Nt = 1
+          Channel = '--'
+          Filename = "Green"; Call Obser_Latt_make(Obs_eq(1), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+          Filename = "SpinZ"; Call Obser_Latt_make(Obs_eq(2), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+          Filename = "Den";   Call Obser_Latt_make(Obs_eq(3), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+          Filename = "Pair";  Call Obser_Latt_make(Obs_eq(4), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+          Filename = "Flux";  Call Obser_Latt_make(Obs_eq(5), Nt, Filename, Latt, Latt_unit_flux, Channel, dtau)
+          Filename = "Q";     Call Obser_Latt_make(Obs_eq(6), Nt, Filename, Latt, Latt_unit, Channel, dtau)
 
           If (Ltau == 1) then
-             ! Time-displaced correlators
-             Allocate ( Obs_tau(3) )
+             ! Time-displaced correlators: Green, SpinZ, Den (predefined), Pair
+             Allocate ( Obs_tau(4) )
              Do I = 1,Size(Obs_tau,1)
                 select case (I)
                 case (1)
@@ -718,10 +750,12 @@
                    Channel = 'PH'; Filename ="SpinZ"
                 case (3)
                    Channel = 'PH'; Filename ="Den"
+                case (4)
+                   Channel = 'PH'; Filename ="Pair"
                 case default
                    Write(6,*) ' Error in Alloc_obs '
                 end select
-                Nt = Ltrot+1
+                Nt = Ltrot+1-2*Thtrot
                 If(Projector) Channel = 'T0'
                 Call Obser_Latt_make(Obs_tau(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
              enddo
@@ -761,9 +795,9 @@
 
           !Local
           Complex (Kind=Kind(0.d0)) :: GRC(Ndim,Ndim,N_FL)
-          Complex (Kind=Kind(0.d0)) :: Zrho, ZP,ZS, Z1
-          Integer :: I,J, imj, nf, iFlux_tot, no
-          Real (Kind=Kind(0.d0)) :: X_ave
+          Complex (Kind=Kind(0.d0)) :: Zrho, Zkin, Zpot, Zq, ZP,ZS, Z1
+          Real    (Kind=Kind(0.d0)) :: Fsum, Xsum
+          Integer :: I,J, imj, nf, no, p, q, nc
 
           ZP = PHASE/Real(Phase, kind(0.D0))
           ZS = Real(Phase, kind(0.D0))/Abs(Real(Phase, kind(0.D0)))
@@ -779,71 +813,122 @@
           Enddo
           ! GRC(i,j,nf) = < c^{dagger}_{i,nf } c_{j,nf } >
 
-          ! Compute scalar observables.
+          ! Count and average sign for every scalar observable
           Do I = 1,Size(Obs_scal,1)
              Obs_scal(I)%N         =  Obs_scal(I)%N + 1
              Obs_scal(I)%Ave_sign  =  Obs_scal(I)%Ave_sign + Real(ZS,kind(0.d0))
           Enddo
 
+          ! Part = N_SUN sum_i <n_i>
           Zrho = cmplx(0.d0,0.d0, kind(0.D0))
-          Do nf = 1,N_FL
-             Do I = 1,Latt%N
-                Zrho = Zrho + Grc(i,i,nf)
-             enddo
-          enddo
-          Zrho = Zrho* dble(N_SUN)
-          Obs_scal(1)%Obs_vec(1)  =    Obs_scal(1)%Obs_vec(1) + Zrho * ZP*ZS
+          Do I = 1,Latt%N
+             Zrho = Zrho + GRC(I,I,1)
+          Enddo
+          Obs_scal(1)%Obs_vec(1) = Obs_scal(1)%Obs_vec(1) + Zrho*dble(N_SUN)*ZP*ZS
 
-          If ( abs(Ham_TZ2) > Zero ) then
-             iFlux_tot = 0
-             Do I = 1, Ndim
-                iFlux_tot = iFlux_tot + iFlux(I,Ntau,1)
+          If ( Abs(Ham_TZ2) > Zero ) then
+             ! Kin = -t N_SUN sum_b s_b <c^dag_i c_j + h.c.>; gauge bonds are the first N_bonds operators
+             Zkin = cmplx(0.d0,0.d0, kind(0.D0))
+             Do nc = 1,Latt%N*N_orient
+                I = Op_sites(nc,1)
+                J = Op_sites(nc,2)
+                Zkin = Zkin + dble(nsigma%i(nc,Ntau)) * ( GRC(I,J,1) + GRC(J,I,1) )
              Enddo
-             Obs_scal(2)%Obs_vec(1)  =   Obs_scal(2)%Obs_vec(1) + cmplx(dble(iFlux_tot),0.d0,kind(0.d0))*ZP*ZS
+             Zkin = -Ham_TZ2*dble(N_SUN)*Zkin
+             Obs_scal(2)%Obs_vec(1) = Obs_scal(2)%Obs_vec(1) + Zkin*ZP*ZS
 
-             X_ave = 0.d0
+             ! X = average of sigma^x over all bonds
+             Xsum = 0.d0
              Do I = 1,Latt%N
-                do no = 1,N_orient
-                   X_ave = X_ave + sigma_x(i,no,ntau)
+                Do no = 1,N_orient
+                   Xsum = Xsum + sigma_x(I,no,Ntau)
                 Enddo
              Enddo
-             Obs_scal(3)%Obs_vec(1)  =  Obs_scal(3)%Obs_vec(1) + cmplx(X_ave,0.d0,kind(0.d0)) * ZP*ZS
+             Obs_scal(3)%Obs_vec(1) = Obs_scal(3)%Obs_vec(1) + cmplx(Xsum/dble(Latt%N*N_orient),0.d0,kind(0.d0))*ZP*ZS
+
+             ! Flux per plaquette type: signed average, and modulus of the signed average
+             Do p = 1,N_ptype
+                Fsum = 0.d0
+                Do I = 1,Latt%N
+                   Fsum = Fsum + dble(iFlux(I,Ntau,p))
+                Enddo
+                Obs_scal(4)%Obs_vec(p) = Obs_scal(4)%Obs_vec(p) + cmplx(Fsum/dble(Latt%N),0.d0,kind(0.d0))*ZP*ZS
+                Obs_scal(5)%Obs_vec(p) = Obs_scal(5)%Obs_vec(p) + cmplx(abs(Fsum)/dble(Latt%N),0.d0,kind(0.d0))*ZP*ZS
+             Enddo
           Endif
 
-          ! Constraint.
-          do I  = 1, Latt%N
-             Z1 = cmplx(1.d0,0.d0,kind(0.d0)) - cmplx(2.d0,0.d0,kind(0.d0))*GRC(I,I,1)
-             Z1 = Z1**(N_SUN)
-             Z1 = Z1 * cmplx( star_sigma_x(I,ntau) ,0.d0,Kind(0.d0))
-             Obs_scal(4)%Obs_vec(1)  =  Obs_scal(4)%Obs_vec(1) + Z1*ZP*ZS
-          enddo
+          ! Q = (1/N) sum_i (1 - 2 <n_i>)^N_SUN star_x(i)
+          Zq = cmplx(0.d0,0.d0, kind(0.D0))
+          Do I = 1,Latt%N
+             Z1 = (cmplx(1.d0,0.d0,kind(0.d0)) - cmplx(2.d0,0.d0,kind(0.d0))*GRC(I,I,1))**N_SUN
+             Zq = Zq + Z1*cmplx(star_sigma_x(I,Ntau),0.d0,kind(0.d0))
+          Enddo
+          Obs_scal(6)%Obs_vec(1) = Obs_scal(6)%Obs_vec(1) + Zq/dble(Latt%N)*ZP*ZS
 
-          ! Compute spin-spin, Green, and den-den correlation functions
-          Call Predefined_Obs_eq_SpinSUN_measure( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(1) )
-          Call Predefined_Obs_eq_Den_measure    ( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(2) )
-          Call Predefined_Obs_eq_Green_measure  ( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(3) )
+          ! Pot = <U/N_SUN (sum_sigma (n_sigma - 1/2))^2>.
+          ! Wick: <S^2> = N/4 + N(N-1) (g^2 - g + 1/4) with g = <n_sigma> = GRC(i,i)
+          If ( Abs(Ham_U) > Zero ) then
+             Zpot = cmplx(0.d0,0.d0, kind(0.D0))
+             Do I = 1,Latt%N
+                Z1   = GRC(I,I,1)
+                Zpot = Zpot + Ham_U/dble(N_SUN) * ( dble(N_SUN)/4.d0 + dble(N_SUN*(N_SUN-1))*(Z1*Z1 - Z1 + 0.25d0) )
+             Enddo
+             Obs_scal(7)%Obs_vec(1) = Obs_scal(7)%Obs_vec(1) + Zpot*ZP*ZS
+          Endif
 
-          !  Constraint  correlation
+          ! Equal time correlators: Green, SpinZ, Den (predefined)
+          Call Predefined_Obs_eq_Green_measure  ( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(1) )
+          Call Predefined_Obs_eq_SpinSUN_measure( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(2) )
+          Call Predefined_Obs_eq_Den_measure    ( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(3) )
+
+          ! Pair: <Delta^dag_i Delta_j> = <c^dag_i c_j>^2 + <c^dag_j c_i>^2 (colour pair), no background
           Obs_eq(4)%N        = Obs_eq(4)%N + 1
-          Obs_eq(4)%Ave_sign = Obs_eq(4)%Ave_sign + real(ZS,kind(0.d0))
+          Obs_eq(4)%Ave_sign = Obs_eq(4)%Ave_sign + Real(ZS,kind(0.d0))
           Do I = 1,Latt%N
              Do J = 1,Latt%N
-                imj = latt%imj(I,J)
-                if ( i == j ) then
+                imj = Latt%imj(I,J)
+                Z1  = GRC(I,J,1)**2 + GRC(J,I,1)**2
+                Obs_eq(4)%Obs_Latt(imj,1,1,1) = Obs_eq(4)%Obs_Latt(imj,1,1,1) + Z1*ZP*ZS
+             Enddo
+          Enddo
+
+          ! Flux correlator on the plaquette unit cell Latt_unit_flux
+          Obs_eq(5)%N        = Obs_eq(5)%N + 1
+          Obs_eq(5)%Ave_sign = Obs_eq(5)%Ave_sign + Real(ZS,kind(0.d0))
+          If ( Abs(Ham_TZ2) > Zero ) then
+             Do I = 1,Latt%N
+                Do p = 1,N_ptype
+                   Obs_eq(5)%Obs_Latt0(p) = Obs_eq(5)%Obs_Latt0(p) + cmplx(dble(iFlux(I,Ntau,p)),0.d0,kind(0.d0))*ZP*ZS
+                   Do J = 1,Latt%N
+                      imj = Latt%imj(I,J)
+                      Do q = 1,N_ptype
+                         Z1 = cmplx(dble(iFlux(I,Ntau,p)*iFlux(J,Ntau,q)),0.d0,kind(0.d0))
+                         Obs_eq(5)%Obs_Latt(imj,1,p,q) = Obs_eq(5)%Obs_Latt(imj,1,p,q) + Z1*ZP*ZS
+                      Enddo
+                   Enddo
+                Enddo
+             Enddo
+          Endif
+
+          ! Q correlator (no matter factor); star_sigma_x_c is 1 for i==j
+          Obs_eq(6)%N        = Obs_eq(6)%N + 1
+          Obs_eq(6)%Ave_sign = Obs_eq(6)%Ave_sign + Real(ZS,kind(0.d0))
+          Do I = 1,Latt%N
+             Do J = 1,Latt%N
+                imj = Latt%imj(I,J)
+                If ( I == J ) then
                    Z1 = cmplx(1.d0,0.d0,kind(0.d0))
                 else
                    Z1 =   (cmplx(1.d0,0.d0,kind(0.d0)) - cmplx(2.d0,0.d0,kind(0.d0))*GRC(I,I,1)) *  &
                         & (cmplx(1.d0,0.d0,kind(0.d0)) - cmplx(2.d0,0.d0,kind(0.d0))*GRC(J,J,1)) +  &
                         &  cmplx(4.d0,0.d0,kind(0.d0)) * GRC(I,J,1)*GR(I,J,1)
-                   Z1 = Z1**(N_SUN)
-                   Z1 = Z1 * cmplx(star_sigma_x_c(i,j,ntau) ,0.d0,kind(0.d0))
+                   Z1 = Z1**(N_SUN) * cmplx(star_sigma_x_c(I,J,Ntau),0.d0,kind(0.d0))
                 endif
-                Obs_eq(4)%Obs_Latt(imj,1,1,1) =  Obs_eq(4)%Obs_Latt(imj,1,1,1) + Z1*ZP*ZS
+                Obs_eq(6)%Obs_Latt(imj,1,1,1) = Obs_eq(6)%Obs_Latt(imj,1,1,1) + Z1*ZP*ZS
              Enddo
-             Z1 = cmplx(1.d0,0.d0,kind(0.d0)) - cmplx(2.d0,0.d0,kind(0.d0))*GRC(I,I,1)
-             Z1 = Z1**(N_SUN)
-             Z1 = Z1 * cmplx(star_sigma_x(i,ntau),0.d0,kind(0.d0))
-             Obs_eq(4)%Obs_Latt0(1)  = Obs_eq(4)%Obs_Latt0(1)  + Z1*ZP*ZS
+             Z1 = (cmplx(1.d0,0.d0,kind(0.d0)) - cmplx(2.d0,0.d0,kind(0.d0))*GRC(I,I,1))**N_SUN
+             Z1 = Z1 * cmplx(star_sigma_x(I,Ntau),0.d0,kind(0.d0))
+             Obs_eq(6)%Obs_Latt0(1) = Obs_eq(6)%Obs_Latt0(1) + Z1*ZP*ZS
           Enddo
 
         end Subroutine Obser
@@ -881,28 +966,31 @@
           Real    (Kind=Kind(0.d0)), INTENT(IN) :: Mc_step_weight
 
           !Locals
-          Complex (Kind=Kind(0.d0)) :: ZP, ZS
-          Integer :: NT1
+          Complex (Kind=Kind(0.d0)) :: ZP, ZS, Z1
+          Integer :: I, J, imj
 
-          NT1 = NT
-          If (NT == 0 ) NT1 = LTROT
           ZP = PHASE/Real(Phase, kind(0.D0))
           ZS = Real(Phase, kind(0.D0))/Abs(Real(Phase, kind(0.D0)))
-
           ZS = ZS*Mc_step_weight
-
-!!$          If (NT == 0 ) then
-!!$             DO I = 1,Size(Obs_tau,1)
-!!$                Obs_tau(I)%N = Obs_tau(I)%N + 1
-!!$                Obs_tau(I)%Ave_sign = Obs_tau(I)%Ave_sign + Real(ZS,kind(0.d0))
-!!$             ENDDO
-!!$          endif
 
           Call Predefined_Obs_tau_Green_measure  ( Latt, Latt_unit, List, NT, GT0,G0T,G00,GTT,  N_SUN, ZS, ZP, Obs_tau(1) )
           Call Predefined_Obs_tau_SpinSUN_measure( Latt, Latt_unit, List, NT, GT0,G0T,G00,GTT,  N_SUN, ZS, ZP, Obs_tau(2) )
           Call Predefined_Obs_tau_Den_measure    ( Latt, Latt_unit, List, NT, GT0,G0T,G00,GTT,  N_SUN, ZS, ZP, Obs_tau(3) )
-          
-        end Subroutine OBSERT
+
+          ! Pair: <Delta^dag_I(tau) Delta_J(0)> = <c^dag_I(tau) c_J(0)>^2 = G0T(J,I)^2, since <c^dag_x(tau) c_y(0)> = -G0T(y,x)
+          If (NT == 0) then
+             Obs_tau(4)%N        = Obs_tau(4)%N + 1
+             Obs_tau(4)%Ave_sign = Obs_tau(4)%Ave_sign + Real(ZS,kind(0.d0))
+          Endif
+          Do I = 1,Latt%N
+             Do J = 1,Latt%N
+                imj = Latt%imj(I,J)
+                Z1  = G0T(J,I,1)**2
+                Obs_tau(4)%Obs_Latt(imj,NT+1,1,1) = Obs_tau(4)%Obs_Latt(imj,NT+1,1,1) + Z1*ZP*ZS
+             Enddo
+          Enddo
+
+        end Subroutine ObserT
 
 !--------------------------------------------------------------------
 !> @author
