@@ -1,0 +1,93 @@
+% Copyright (c) 2026 The ALF project.
+% This is a part of the ALF project documentation.
+% The ALF project documentation by the ALF contributors is licensed
+% under a Creative Commons Attribution-ShareAlike 4.0 International License.
+% For the licensing details of the documentation see license.CCBYSA.
+% !TEX root = doc.tex
+
+
+\subsection{Unconstrained $\Ztwo$ lattice gauge theory coupled to fermions \texttt{Hamiltonian\_Z2\_Gauge\_smod.F90}} \label{sec:Z2_Gauge}
+
+The model describes fermions coupled to bond $\Ztwo$ gauge fields on the triangular (or square) lattice, without a $\Ztwo$ matter field:
+\begin{align}
+	\hat{H} =& -t \sum_{\langle \vec{i}, \vec{j} \rangle, \sigma } \hat{Z}_{\langle \vec{i}, \vec{j} \rangle}
+	\left(\hat{c}^{\dagger}_{\vec{i},\sigma} \hat{c}^{\phantom{\dagger}}_{\vec{j},\sigma} + \hc \right)
+	- g \sum_{\langle \vec{i}, \vec{j} \rangle} \hat{X}_{\langle \vec{i}, \vec{j} \rangle}
+	+ K \sum_{p} \prod_{\langle \vec{i}, \vec{j} \rangle \in \partial p} \hat{Z}_{\langle \vec{i}, \vec{j} \rangle} \nonumber \\
+	& - \mu \sum_{\vec{i},\sigma} \hat{n}_{\vec{i},\sigma}
+	+ \frac{U}{N} \sum_{\vec{i}} \Big[ \sum_{\sigma} \big( \hat{n}_{\vec{i},\sigma} - 1/2 \big) \Big]^2.
+\end{align}
+Here $\hat{Z}_{\langle \vec{i}, \vec{j} \rangle}$ and $\hat{X}_{\langle \vec{i}, \vec{j} \rangle}$ are Pauli operators on each bond, $\hat{c}_{\vec{i},\sigma}$ are fermions with $\sigma=1,\ldots,N$ (SU($N$) color index), and $p$ runs over plaquettes. The gauge fields do not carry a separate matter degree of freedom and no Gauss-law constraint is imposed in this model class.
+
+The Hamiltonian is mapped onto the ALF form with the following parameters, set in the namelist \texttt{VAR\_Z2\_Gauge}: \texttt{Ham\_TZ2} $=t$, \texttt{Ham\_g} $=g$, \texttt{Ham\_K} $=K$, \texttt{Ham\_chem} $=\mu$, and \texttt{Ham\_U} $=U$. The choice \texttt{Ham\_TZ2}$=1$ and \texttt{Ham\_g}$=h$ reproduces a model with hopping $+t\hat{Z}$ and field $-h\hat{X}$, up to the unitaries $\prod \hat{X}$ and $\prod \hat{Z}$. For the convention of Ref.~\cite{Assaad16}, set \texttt{Ham\_g}$=N h$.
+
+\subsubsection*{Parameters and QMC implementation}
+
+The name space for this model class reads:
+
+\begin{lstlisting}[style=fortran,escapechar=\#,breaklines=true]
+&VAR_lattice
+Model          = 'Z2_Gauge'   ! Model name
+Lattice_type   = 'Triangular' ! Possible values: 'Square', 'Triangular'
+L1             = 6            ! Must be even
+L2             = 6            ! Must be even
+/
+
+&VAR_Z2_Gauge
+ham_TZ2        = 1.0          ! Hopping t of the fermions
+Ham_g          = 1.0          ! Transverse field g on the bonds
+Ham_K          = 0.0          ! Plaquette (flux) term K
+Ham_chem       = 0.0          ! Chemical potential mu
+Ham_U          = 0.0          ! Hubbard U
+Dtau           = 0.1d0        ! Imaginary-time step; Ltrot = Beta/Dtau
+Beta           = 10.d0        ! Inverse temperature
+Theta          = 10.0         ! Projection parameter for the projective code
+N_part         = -1           ! Particle number of the projective trial state
+/
+\end{lstlisting}
+
+The terms $K$, $\mu$ and $U$ default to zero. The model is implemented on the square and triangular lattices; both require even $L_1$ and $L_2$. The model is sign-free for even $N_{\rm SUN}$. For odd $N_{\rm SUN}$ the average sign should be checked.
+
+Each bond $\langle \vec{i},\vec{j} \rangle$ carries an Ising field $s_{\langle \vec{i},\vec{j} \rangle}(\tau)=\pm 1$ on every time slice. The fermion determinant is real, with $\hat{Z}_{\langle \vec{i},\vec{j} \rangle}\to s_{\langle \vec{i},\vec{j} \rangle}$ in the hopping. The bare Ising action reads
+\begin{equation}
+	S_0 = -J \sum_{\langle \vec{i},\vec{j} \rangle,\tau} s_{\langle \vec{i},\vec{j} \rangle}(\tau)\, s_{\langle \vec{i},\vec{j} \rangle}(\tau+1)
+	+ \Delta\tau K \sum_{p,\tau} F_p(\tau),
+	\qquad \tanh(\Delta\tau\, g) = e^{-2J},
+\end{equation}
+where $F_p(\tau)=\prod_{\langle \vec{i},\vec{j} \rangle \in \partial p} s_{\langle \vec{i},\vec{j} \rangle}(\tau)$ is the flux through plaquette $p$. The coupling $J$ is fixed by $g$ and $\Delta\tau$. The Ising fields are updated sequentially, one bond at a time; no global moves are used.
+
+\subsubsection*{Geometry}
+
+On the triangular lattice, bonds come in three orientations, $\vec{a}_1$, $\vec{a}_2$ and $\vec{a}_2-\vec{a}_1$, with $\vec{a}_1=(1,0)$ and $\vec{a}_2=(1/2,\sqrt{3}/2)$. Each bond belongs to exactly two triangles, one pointing up and one pointing down. The star of a site consists of the six bonds ending on it. The Ising fields are initialized in a staggered $\pi$-flux pattern: all up triangles carry flux $-1$ and all down triangles carry flux $+1$; this requires even $L_2$. On the square lattice the plaquettes are the usual squares and the star of a site has four bonds.
+
+\subsubsection*{Projective approach}
+
+The projective code uses a trial state with a staggered $\pi$-flux tight-binding Hamiltonian for the fermions, with the gauge fields fixed to the same staggered pattern. The projection parameter is \texttt{Theta}.
+
+\subsubsection*{Observables}
+
+In addition to the standard observables of Sec.~\ref{sec:predefined_observales}, the code computes the following.
+
+\paragraph*{Scalar observables}
+\begin{itemize}
+	\item \texttt{Part}: particle number, $N_{\rm SUN}\sum_i \langle \hat{c}^{\dagger}_{i}\hat{c}^{\phantom{\dagger}}_{i}\rangle$.
+	\item \texttt{Kin}: kinetic energy from the hopping term.
+	\item \texttt{X}: average of $\langle \hat{X}_{\langle \vec{i},\vec{j} \rangle} \rangle$ over all bonds.
+	\item \texttt{Flux} and \texttt{Flux\_abs}: signed and absolute average plaquette flux, one entry per plaquette type.
+	\item \texttt{Q}: average of the Gauss operator $\hat{Q}_{\vec{i}}=(-1)^{\hat{n}_{\vec{i}}}\prod_{\langle \vec{i},\vec{j} \rangle \ni \vec{i}} \hat{X}_{\langle \vec{i},\vec{j} \rangle}$, with $\hat{n}_{\vec{i}}=\sum_\sigma \hat{n}_{\vec{i},\sigma}$. The product runs over six bonds on the triangular lattice and four on the square lattice.
+	\item \texttt{Pot}: Hubbard potential energy (only if $U\neq 0$).
+\end{itemize}
+
+\paragraph*{Equal-time correlation functions}
+\begin{itemize}
+	\item \texttt{Green}, \texttt{SpinZ}, \texttt{Den}: predefined fermion correlators.
+	\item \texttt{Pair}: s-wave pair correlator.
+	\item \texttt{Flux}: connected correlator of the plaquette fluxes, resolved by plaquette type.
+	\item \texttt{Q}: correlator of the Gauss operators $\hat{Q}_{\vec{i}}$.
+\end{itemize}
+
+\paragraph*{Time-displaced correlation functions}
+\begin{itemize}
+	\item \texttt{Green}, \texttt{SpinZ}, \texttt{Den}: predefined fermion correlators.
+	\item \texttt{Pair} (optional): time-displaced pair correlator.
+\end{itemize}
