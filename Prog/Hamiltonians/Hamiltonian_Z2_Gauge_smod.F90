@@ -102,7 +102,13 @@
 
       !>    Storage for the Ising action
       Real (Kind=Kind(0.d0)) :: DW_Ising_tau(-1:1), DW_Ising_Space(-1:1), DW_Ising_Flux(-1:1,-1:1)
-      Integer, allocatable   :: Field_list(:,:,:), Field_list_inv(:,:)
+
+      !>    Geometry tables, filled by Setup_geometry (meaning of the indices is given there)
+      Integer :: N_orient, N_ptype, N_edge, N_star
+      Integer :: Pi_coef(3,3)     ! Sign rule of the starting pi-flux, used by s_pi
+      Integer, allocatable :: Bond_op(:,:), Op_bond(:,:), Op_sites(:,:), Plaq_op(:,:,:)
+      Integer, allocatable :: Bond_plaq(:,:,:), Star_op(:,:), Hub_op(:)
+      Logical, parameter   :: Debug_geometry = .true.
 
     contains
       
@@ -172,7 +178,7 @@
           if (Projector) Thtrot = nint(theta/dtau)
           Ltrot = Ltrot+2*Thtrot
 
-          Call Setup_Ising_action_and_field_list
+          Call Setup_geometry
 
           call Ham_V
 
@@ -296,33 +302,22 @@
           Use Predefined_Int
           Implicit none
 
-          Integer :: nf, I, I1, nc, N_Field_type, N_ops
+          Integer :: nf, I, nc, N_Field_type, N_ops
 
-          N_ops = size(Field_list_inv,1)
+          N_ops = size(Op_bond,1)
           Allocate(Op_V(N_ops, N_FL))
 
-
-          !Field_list_inv(nc,1) = I
-          !Field_list_inv(nc,2) = n_orientation
-          !Field_list_inv(nc,3) = N_Field_type
           Do nc = 1, N_ops
-             N_Field_type = Field_list_inv(nc,3)
+             N_Field_type = Op_bond(nc,3)
              select case (N_Field_type)
              case (3 ) ! Hubbard
-                I = Field_list_inv(nc,1)
+                I = Op_bond(nc,1)
                 do nf = 1,N_FL
                    Call Predefined_Int_U_SUN( OP_V(nc,nf), I, N_SUN, DTAU, Ham_U  )
                 enddo
              case (1 ) ! Z2_Gauge
-                I = Field_list_inv(nc,1)
-                select case ( Field_list_inv(nc,2) )
-                case (1)
-                   I1 = Latt%nnlist(I,1,0)
-                case (2)
-                   I1 = Latt%nnlist(I,0,1)
-                end select
                 do nf = 1,N_FL
-                   Call Predefined_Int_Ising_SUN( OP_V(nc,nf), I, I1, DTAU, -Ham_TZ2  )
+                   Call Predefined_Int_Ising_SUN( OP_V(nc,nf), Op_sites(nc,1), Op_sites(nc,2), DTAU, -Ham_TZ2  )
                 enddo
              end select
           end Do
@@ -401,20 +396,13 @@
           complex (Kind=Kind(0.d0)), Intent(In) :: Hs_new
 
           !Local
-          Integer :: nt1, F1,F2,I1,I2,I3,  n_orientation
+          Integer :: nt1, F1, F2
 
           !> Ratio for local spin-flip  of gauge field only.
 
           S0 = 1.d0
           If ( Abs(Ham_TZ2) > Zero ) then
-
-             !Field_list_inv(nc,1) = I1
-             !Field_list_inv(nc,2) = n_orientation
-             !Field_list_inv(nc,3) = N_Field_type
-
-             If (Field_list_inv(n,3) == 1 ) then
-                
-
+             If (Op_bond(n,3) == 1 ) then
                 If (Projector) then
                    if   (nt == Ltrot)  then
                       S0 = S0*DW_Ising_tau(nsigma%i(n,nt)*nsigma%i(n,nt-1))
@@ -431,117 +419,118 @@
                    if (nt1 < 1  ) nt1 = Ltrot
                    S0 = S0*DW_Ising_tau(nsigma%i(n,nt)*nsigma%i(n,nt1))
                 endif
-                ! Magnetic flux term
-                I1 = Field_list_inv(n,1)
-                if ( Field_list_inv(n,2) == 1 ) then
-                   !     I2
-                   !     I1 I3
-                   I2 = Latt%nnlist(I1,0,1 )
-                   I3 = Latt%nnlist(I1,1,0 )
-                   F1 = nsigma%i(n,nt)*nsigma%i(Field_list(I1,2,1),nt)* nsigma%i(Field_list(I2,1,1),nt)*nsigma%i(Field_list(I3,2,1),nt)
-                   !     I1
-                   !     I2 I3
-                   I2 = Latt%nnlist(I1,0,-1)
-                   I3 = Latt%nnlist(I1,1,-1)
-                   F2 = nsigma%i(n,nt)*nsigma%i(Field_list(I2,1,1),nt)* nsigma%i(Field_list(I2,2,1),nt)*nsigma%i(Field_list(I3,2,1),nt)
-                else
-                   !    I3
-                   !    I2  I1
-                   I2 = Latt%nnlist(I1,-1,0 )
-                   I3 = Latt%nnlist(I1,-1,1 )
-                   F1 = nsigma%i(n,nt)*nsigma%i(Field_list(I2,1,1),nt)* nsigma%i(Field_list(I2,2,1),nt)*nsigma%i(Field_list(I3,1,1),nt)
-                   !    I2
-                   !    I1  I3
-                   I2 = Latt%nnlist(I1,0,1)
-                   I3 = Latt%nnlist(I1,1,0)
-                   F2 = nsigma%i(n,nt)*nsigma%i(Field_list(I1,1,1),nt)* nsigma%i(Field_list(I2,1,1),nt)*nsigma%i(Field_list(I3,2,1),nt)
-                endif
+                ! Magnetic flux terms of the two plaquettes containing bond n
+                F1 = iFlux(Bond_plaq(n,1,1), nt, Bond_plaq(n,1,2))
+                F2 = iFlux(Bond_plaq(n,2,1), nt, Bond_plaq(n,2,2))
                 S0 = S0*DW_Ising_Flux(F1,F2)
-             else
-                S0 = 1.d0
              endif
-
           endif
 
         end function S0
 
 !--------------------------------------------------------------------
-!> @author
-!> ALF Collaboration
-!>
 !> @brief
-!> This routine sets storage to estimate Ising action as well as the list and types of fields (HS or Ising)
-!> so as to know if the field nsimg%i(nc,nt) corresponds to a HS field for the U term, an Ising gauge field,
-!> (no matter field in this model).
-!>  Field_list_inv(nc,1) = I              ! Postion on lattice
-!>  Field_list_inv(nc,2) = n_orientation  ! Orientation 1=a_x, 2 = a_y , 3 = no-orientation for on-site interaction.
-!>  Field_list_inv(nc,3) = Field_type     ! 1 = gauge Field, 3 =  HS for Hubbard.
-
+!> Sets up the geometry tables and the Ising action. This is the only routine
+!> that branches on Lattice_type.
+!> @details
+!>  Gauge bonds (I,o), o = 1..N_orient, go from I to J = I + a_o.
+!>  Op_bond(nc,:)  = (I, o, field_type)   field_type 1 = gauge bond, 3 = Hubbard (o = 0)
+!>  Op_sites(nc,:) = (I, J) end points of gauge bond nc (0 for Hubbard)
+!>  Bond_op(I,o)   = nc of gauge bond (I,o)
+!>  Plaq_op(I,p,e) = nc of edge e of plaquette (I,p), p = 1..N_ptype
+!>  Bond_plaq(nc,k,:) = (I,p) of the k-th plaquette containing bond nc
+!>  Star_op(I,k)   = nc of the k-th bond of the star of site I
+!>  Hub_op(I)      = nc of the Hubbard field on site I
+!>  Op_V order: all gauge bonds first, then Hubbard fields (if Ham_U /= 0).
 !--------------------------------------------------------------------
-        Subroutine Setup_Ising_action_and_field_list
+        Subroutine Setup_geometry
 
-          ! This subroutine sets up lists and arrays so as to enable an
-          ! an efficient calculation of  S0(n,nt)
+          Integer :: Plaq_off(3,4,2), Star_off(3,6), BP_off(3,2,3), Bond_off(2,3)
+          Integer :: nc, I, J, o, p, e, k, N_ops, n, n1, ofs(3)
 
-          Integer :: nc, n, n1, I, I1, n_orientation, Ix, Iy, N_Field_type,  N_Pos
-          Integer :: N_ops
-
+          select case (str_to_upper(Lattice_type))
+          case ("SQUARE")
+             N_orient = 2;  N_ptype = 1;  N_edge = 4;  N_star = 4
+             Bond_off(:,1) = [1,0];  Bond_off(:,2) = [0,1]
+             ! Plaquette (I,1): (I,1), (I+a1,2), (I+a2,1), (I,2)
+             Plaq_off(:,1,1) = [0,0,1];  Plaq_off(:,2,1) = [1,0,2]
+             Plaq_off(:,3,1) = [0,1,1];  Plaq_off(:,4,1) = [0,0,2]
+             ! Star of I: (I,1), (I,2), (I-a1,1), (I-a2,2)
+             Star_off(:,1) = [0,0,1];  Star_off(:,2) = [0,0,2]
+             Star_off(:,3) = [-1,0,1]; Star_off(:,4) = [0,-1,2]
+             ! Bond (I,1) lies in plaquettes (I,1) and (I-a2,1); bond (I,2) in (I,1) and (I-a1,1)
+             BP_off(:,1,1) = [0,0,1];  BP_off(:,2,1) = [0,-1,1]
+             BP_off(:,1,2) = [0,0,1];  BP_off(:,2,2) = [-1,0,1]
+             ! s_pi(I,o) = Pi_coef(o,1) * (-1)**(Pi_coef(o,2)*y + Pi_coef(o,3)*x)
+             Pi_coef(1,:) = [ 1, 0, 0]
+             Pi_coef(2,:) = [-1, 1, 1]
+          case ("TRIANGULAR")
+             N_orient = 3;  N_ptype = 2;  N_edge = 3;  N_star = 6
+             Bond_off(:,1) = [1,0];  Bond_off(:,2) = [0,1];  Bond_off(:,3) = [-1,1]
+             ! Up triangle (I,1): (I,1), (I,2), (I+a1,3)
+             Plaq_off(:,1,1) = [0,0,1];  Plaq_off(:,2,1) = [0,0,2];  Plaq_off(:,3,1) = [1,0,3]
+             ! Down triangle (I,2): (I+a1,2), (I+a2,1), (I+a1,3)
+             Plaq_off(:,1,2) = [1,0,2];  Plaq_off(:,2,2) = [0,1,1];  Plaq_off(:,3,2) = [1,0,3]
+             ! Star of I: (I,1), (I,2), (I,3), (I-a1,1), (I-a2,2), (I+a1-a2,3)
+             Star_off(:,1) = [0,0,1];  Star_off(:,2) = [0,0,2];  Star_off(:,3) = [0,0,3]
+             Star_off(:,4) = [-1,0,1]; Star_off(:,5) = [0,-1,2]; Star_off(:,6) = [1,-1,3]
+             ! Bond (I,1): up(I), down(I-a2); (I,2): up(I), down(I-a1); (I,3): up(I-a1), down(I-a1)
+             BP_off(:,1,1) = [0,0,1];  BP_off(:,2,1) = [0,-1,2]
+             BP_off(:,1,2) = [0,0,1];  BP_off(:,2,2) = [-1,0,2]
+             BP_off(:,1,3) = [-1,0,1]; BP_off(:,2,3) = [-1,0,2]
+             ! s_pi(I,1) = (-1)^y, s_pi(I,2) = +1, s_pi(I,3) = -(-1)^y
+             Pi_coef(1,:) = [ 1, 1, 0]
+             Pi_coef(2,:) = [ 1, 0, 0]
+             Pi_coef(3,:) = [-1, 1, 0]
+          case default
+             Write(error_unit,*) 'Setup_geometry: Lattice_type must be Square or Triangular'
+             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+          end select
 
           N_ops = 0
-          If (Abs(Ham_U)   > Zero )   N_ops = N_ops + Latt%N                          !  Hubbard
-          If (Abs(Ham_TZ2) > Zero )   N_ops = N_ops + Latt%N*Latt_unit%N_coord        !  Z2 gauge fields
+          If (Abs(Ham_TZ2) > Zero) N_ops = N_ops + Latt%N*N_orient   ! Z2 gauge fields
+          If (Abs(Ham_U)   > Zero) N_ops = N_ops + Latt%N            ! Hubbard
+          Allocate ( Op_bond(N_ops,3), Op_sites(N_ops,2), Bond_op(Latt%N,N_orient), &
+               &     Plaq_op(Latt%N,N_ptype,N_edge), Bond_plaq(N_ops,2,2), Star_op(Latt%N,N_star), Hub_op(Latt%N) )
+          Op_bond = 0;  Op_sites = 0;  Bond_op = 0;  Plaq_op = 0;  Bond_plaq = 0;  Star_op = 0;  Hub_op = 0
 
-          ! Setup list of bonds for the square lattice.
-          Allocate ( Field_list(Latt%N,3,4),  Field_list_inv(N_ops,3) )
           nc = 0
-          If (Abs(Ham_U)   > Zero )  then
-             DO I = 1,Latt%N
-                nc = nc + 1
-                N_Pos         = I
-                N_orientation = 3
-                N_Field_type  = 3
-                Field_list_inv(nc,1) = N_Pos
-                Field_list_inv(nc,2) = N_Orientation
-                Field_list_inv(nc,3) = N_Field_type
-                Field_list(N_pos,n_orientation,N_field_type) = nc
+          If (Abs(Ham_TZ2) > Zero) then
+             Do I = 1,Latt%N
+                Do o = 1,N_orient
+                   nc = nc + 1
+                   Bond_op(I,o)   = nc
+                   Op_bond(nc,:)  = [I, o, 1]
+                   Op_sites(nc,:) = [I, Latt%nnlist(I, Bond_off(1,o), Bond_off(2,o))]
+                Enddo
              Enddo
-          Endif
-          If (Abs(Ham_TZ2)   > Zero )  then
-             N_Field_type = 1
-             DO I = 1,Latt%N
-                Ix = Latt%list(I,1)
-                Iy = Latt%list(I,2)
-                if (mod(Ix + Iy,2) == 0 ) then
-                   do n = 1,4
-                      nc = nc + 1
-                      select case (n)
-                      case (1)
-                         I1 = I                  ;  n_orientation  = 1
-                      case (2)
-                         I1 = I                  ;  n_orientation  = 2
-                      case (3)
-                         I1 = latt%nnlist(I,-1,0);  n_orientation  = 1
-                      case (4)
-                         I1 = latt%nnlist(I,0,-1);  n_orientation  = 2
-                      case default
-                         Write(6,*) ' Error in Setup_Ising_action '
-                      end select
-                      Field_list(I1,n_orientation,N_Field_type) = nc
-                      Field_list_inv(nc,1) = I1
-                      Field_list_inv(nc,2) = n_orientation
-                      Field_list_inv(nc,3) = N_Field_type
-                      ! The bond is given by  I1, I1 + a_(n_orientation).
-                   enddo
-                endif
+             Do I = 1,Latt%N
+                Do p = 1,N_ptype
+                   Do e = 1,N_edge
+                      ofs = Plaq_off(:,e,p)
+                      Plaq_op(I,p,e) = Bond_op(Latt%nnlist(I,ofs(1),ofs(2)), ofs(3))
+                   Enddo
+                Enddo
+                Do k = 1,N_star
+                   ofs = Star_off(:,k)
+                   Star_op(I,k) = Bond_op(Latt%nnlist(I,ofs(1),ofs(2)), ofs(3))
+                Enddo
+                Do o = 1,N_orient
+                   Do k = 1,2
+                      ofs = BP_off(:,k,o)
+                      Bond_plaq(Bond_op(I,o),k,:) = [Latt%nnlist(I,ofs(1),ofs(2)), ofs(3)]
+                   Enddo
+                Enddo
              Enddo
           Endif
 
-          !Test
-          !Do I = 1,Latt%N
-          !   Write(6,*)
-          !   Write(6,*) Latt%list(I,1), Latt%list(I,2), I
-          !   Write(6,*) Field_list(I,1), Field_list(I,2), Field_list( latt%nnlist(I,-1,0),1), Field_list( latt%nnlist(I,0,-1),2)
-          !Enddo
+          If (Abs(Ham_U) > Zero) then
+             Do I = 1,Latt%N
+                nc = nc + 1
+                Op_bond(nc,:) = [I, 0, 3]
+                Hub_op(I)     = nc
+             Enddo
+          Endif
 
           DW_Ising_tau = 1.d0
           If (Ham_g > Zero ) then
@@ -554,7 +543,100 @@
              enddo
           enddo
 
-        End Subroutine Setup_Ising_action_and_field_list
+          If (Debug_geometry .and. Abs(Ham_TZ2) > Zero) Call Test_geometry
+
+        End Subroutine Setup_geometry
+
+!--------------------------------------------------------------------
+!> @brief
+!> Starting pi-flux value (+1 or -1) of gauge bond nc, see Setup_geometry for Pi_coef.
+!--------------------------------------------------------------------
+        Pure Real (Kind=Kind(0.d0)) Function s_pi(nc)
+
+          Integer, Intent(In) :: nc
+          Integer :: I, o, par
+
+          I   = Op_bond(nc,1)
+          o   = Op_bond(nc,2)
+          par = modulo( Pi_coef(o,2)*Latt%list(I,2) + Pi_coef(o,3)*Latt%list(I,1), 2 )
+          s_pi = Real( Pi_coef(o,1)*(1-2*par), Kind(0.d0) )
+
+        End Function s_pi
+
+!--------------------------------------------------------------------
+!> @brief
+!> Self-test of the geometry tables (switched by Debug_geometry). Terminates on failure.
+!--------------------------------------------------------------------
+        Subroutine Test_geometry
+
+          Integer :: nc, I, p, e, k, N_gauge, nerr, cnt_p, cnt_s, Fl, Ftot, ex
+          Integer, allocatable :: sc(:)
+
+          N_gauge = Latt%N*N_orient
+          nerr = 0
+          allocate(sc(N_gauge))
+
+          ! (1) every gauge op lies in exactly 2 plaquettes and 2 stars; Bond_plaq agrees with Plaq_op
+          Do nc = 1,N_gauge
+             cnt_p = count(Plaq_op == nc)
+             cnt_s = count(Star_op == nc)
+             if (cnt_p /= 2 .or. cnt_s /= 2) then
+                nerr = nerr + 1
+                Write(error_unit,*) 'gauge op ', nc, ' in plaquettes/stars: ', cnt_p, cnt_s
+             endif
+             Do k = 1,2
+                I = Bond_plaq(nc,k,1)
+                p = Bond_plaq(nc,k,2)
+                if (.not. any(Plaq_op(I,p,:) == nc)) then
+                   nerr = nerr + 1
+                   Write(error_unit,*) 'Bond_plaq inconsistent for op ', nc, ' plaquette ', I, p
+                endif
+             Enddo
+             if (Bond_plaq(nc,1,1) == Bond_plaq(nc,2,1) .and. Bond_plaq(nc,1,2) == Bond_plaq(nc,2,2)) nerr = nerr + 1
+          Enddo
+
+          ! (2) pi-flux: F = -1 on type-1 plaquettes, +1 on type-2 (triangular down) plaquettes.
+          ! (3) product of all plaquette fluxes is +1, for the pi-flux and for a deterministic pseudo-random configuration.
+          Do k = 1,2
+             Do nc = 1,N_gauge
+                if (k == 1) then
+                   sc(nc) = nint(s_pi(nc))
+                else
+                   sc(nc) = 1 - 2*mod(nc*(nc+3)/2, 2)
+                endif
+             Enddo
+             Ftot = 1
+             Do I = 1,Latt%N
+                Do p = 1,N_ptype
+                   Fl = 1
+                   Do e = 1,N_edge
+                      Fl = Fl*sc(Plaq_op(I,p,e))
+                   Enddo
+                   Ftot = Ftot*Fl
+                   if (k == 1) then
+                      ex = 1
+                      if (p == 1) ex = -1
+                      if (Fl /= ex) then
+                         nerr = nerr + 1
+                         Write(error_unit,*) 'pi-flux wrong on plaquette ', I, p, Fl
+                      endif
+                   endif
+                Enddo
+             Enddo
+             if (Ftot /= 1) then
+                nerr = nerr + 1
+                Write(error_unit,*) 'product of plaquette fluxes is not +1, configuration ', k
+             endif
+          Enddo
+
+          if (nerr > 0) then
+             Write(error_unit,*) 'Geometry self-test FAILED, number of errors: ', nerr
+             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+          endif
+          deallocate(sc)
+          Write(6,*) 'Geometry self-test passed'
+
+        End Subroutine Test_geometry
 
 !--------------------------------------------------------------------
 !> @author
@@ -580,8 +662,8 @@
              case (1)
                 N = 1;   Filename ="Part"
              case (2)
-                N = 2;   Filename ="Flux"
                 N = 1;   Filename ="Flux"
+             case (3)
                 N = 1;   Filename ="X"
              case (4)
                 N = 1;   Filename ="Q"
@@ -709,7 +791,7 @@
 
              X_ave = 0.d0
              Do I = 1,Latt%N
-                do no = 1,2
+                do no = 1,N_orient
                    X_ave = X_ave + sigma_x(i,no,ntau)
                 Enddo
              Enddo
@@ -818,22 +900,20 @@
 !> Returns the flux on a plaquette. I is the left-bottom corner.
 !>
 !--------------------------------------------------------------------
-      Integer Function  iFlux(I,nt,nb_type)
+      Integer Function  iFlux(I,nt,ptype)
 
         Implicit none
 
-        Integer, INTENT(IN) :: I,nt, nb_type
+        Integer, INTENT(IN) :: I,nt, ptype
 
         ! Local
-        Integer :: n1,n2,n3,n4
+        Integer :: e
 
-        !   I3  I2
-        !   I   I1
-        n1  = Field_list(I,1,nb_type)
-        n2  = Field_list(Latt%nnlist(I,1,0),2,nb_type)
-        n3  = Field_list(Latt%nnlist(I,0,1),1,nb_type)
-        n4  = Field_list(I,2,nb_type)
-        iFlux =   nsigma%i(n1,nt)*nsigma%i(n2,nt)*nsigma%i(n3,nt)*nsigma%i(n4,nt)
+        ! Product of the gauge fields around plaquette (I,ptype); see Setup_geometry
+        iFlux = 1
+        Do e = 1,N_edge
+           iFlux = iFlux * nsigma%i(Plaq_op(I,ptype,e),nt)
+        Enddo
 
       end Function iFlux
 
@@ -862,7 +942,7 @@
         ! Local
         Integer :: I,nc, nt, N_ops
 
-        N_ops = size(Field_list_inv,1)
+        N_ops = size(Op_bond,1)
 
         Allocate  (Initial_field(N_ops, Ltrot) )
 
@@ -870,23 +950,17 @@
         If ( Abs(Ham_U) > Zero ) then
            do nt = 1,Ltrot
               do I = 1,Latt%N
-                 nc = Field_list(I,3,3)
+                 nc = Hub_op(I)
                  Initial_field(nc,nt) = cmplx(1.D0, 0.d0,Kind(0.d0))
                  if ( ranf_wrap()  > 0.5D0 ) Initial_field(nc,nt)  = cmplx(-1.D0,0.d0,Kind(0.d0))
               enddo
            enddo
         endif
         If ( Abs(Ham_TZ2) > Zero ) then
-           !  Start with a pi-flux state.
+           !  Start with a pi-flux state (gauge bonds are the first Latt%N*N_orient ops).
            Do nt = 1,Ltrot
-              Do I = 1, Latt%N
-                 if (mod( Latt%list(i,1) + latt%list(i,2), 2 ) == 0 ) then
-                    Initial_field(Field_list(I,1,1),nt) =  cmplx( 1.d0, 0.d0, Kind(0.d0))
-                    Initial_field(Field_list(I,2,1),nt) =  cmplx(-1.d0, 0.d0, Kind(0.d0))
-                 else
-                    Initial_field(Field_list(I,1,1),nt) =  cmplx(1.d0, 0.d0, Kind(0.d0))
-                    Initial_field(Field_list(I,2,1),nt) =  cmplx(1.d0, 0.d0, Kind(0.d0))
-                 endif
+              Do nc = 1, Latt%N*N_orient
+                 Initial_field(nc,nt) = cmplx( s_pi(nc), 0.d0, Kind(0.d0) )
               Enddo
            Enddo
         endif
@@ -911,9 +985,7 @@
 
 
         Nt_sequential_start = 1
-        Nt_sequential_end   = 0
-        If (abs(Ham_U  ) > Zero ) Nt_sequential_end = Nt_sequential_end + Latt%N
-        If (abs(Ham_TZ2) > Zero ) Nt_sequential_end = Nt_sequential_end + Latt%N*Latt_unit%N_coord
+        Nt_sequential_end   = size(Op_bond,1)
         N_Global_tau = 0
 
       end Subroutine Overide_global_tau_sampling_parameters
@@ -932,36 +1004,27 @@
 !> \endverbatim
 !--------------------------------------------------------------------
       Real (Kind=Kind(0.d0)) function sigma_x(i,n_orientation,nt)
-        
+
         Implicit none
 
         Integer, Intent(IN) ::  i, nt, n_orientation
 
         Real ( Kind =Kind(0.d0) ) :: X
-        Integer :: F1, F2, nt1, nt2
-
+        Integer :: F1, F2, nt1, nc
 
         sigma_x = 1.d0
         X     = 1.d0
         nt1   = nt + 1
         If (nt == Ltrot )  nt1 = 1
-        nt2   = nt + 2
-        If (nt2 >  Ltrot )  nt2 = nt2 - Ltrot
-        !Write(6,*) 'In sigma_x', nt1, nt2, I, n_orientation
         If  (Abs(Ham_TZ2) > Zero ) then
-           X = X *  DW_Ising_tau( nsigma%i(Field_list(I ,n_orientation,1),nt )*nsigma%i(Field_list(I ,n_orientation,1),nt1) )
-           if ( n_orientation == 1 ) then
-              F1 = iFlux(i                  , nt,1)
-              F2 = iFlux(latt%nnlist(i,0,-1), nt,1)
-           else
-              F1 = iFlux(i                  , nt,1)
-              F2 = iFlux(latt%nnlist(i,-1,0), nt,1)
-           endif
+           nc = Bond_op(i,n_orientation)
+           X = X *  DW_Ising_tau( nsigma%i(nc,nt)*nsigma%i(nc,nt1) )
+           F1 = iFlux(Bond_plaq(nc,1,1), nt, Bond_plaq(nc,1,2))
+           F2 = iFlux(Bond_plaq(nc,2,1), nt, Bond_plaq(nc,2,2))
            X  = X * DW_Ising_Flux(F1,F2)
            sigma_x  = X
         endif
-        !Write(6,*) 'Out sigma_x'
-        
+
       end function sigma_x
 
 !--------------------------------------------------------------------
@@ -976,35 +1039,27 @@
 !> \endverbatim
 !--------------------------------------------------------------------
       Real (Kind=Kind(0.d0)) function star_sigma_x(i,nt)
-        
+
         Implicit none
 
         Integer, Intent(IN) ::  i, nt
 
         Real ( Kind =Kind(0.d0) ) :: X
-        Integer :: I3, I4, ntp1
+        Integer :: k, nc, ntp1
 
-        !Write(6,*) 'In star_sigma_x'
         star_sigma_x = 1.d0
         If  (Abs(Ham_TZ2) > Zero ) then
            X     = 1.d0
            ntp1   = nt + 1
            If ( nt == Ltrot )  ntp1 = 1
-           !         I2
-           !      I3  I  I1
-           !         I4
-           !
-           I3 = Latt%nnlist(I,-1, 0)
-           I4 = Latt%nnlist(I, 0,-1)
-           X =     DW_Ising_tau  ( nsigma%i(Field_list(I ,1,1),nt)*nsigma%i(Field_list(I ,1,1),ntp1)  ) * &
-                &  DW_Ising_tau  ( nsigma%i(Field_list(I ,2,1),nt)*nsigma%i(Field_list(I ,2,1),ntp1)  ) * &
-                &  DW_Ising_tau  ( nsigma%i(Field_list(I4,2,1),nt)*nsigma%i(Field_list(I4,2,1),ntp1)  ) * &
-                &  DW_Ising_tau  ( nsigma%i(Field_list(I3,1,1),nt)*nsigma%i(Field_list(I3,1,1),ntp1)  )
+           Do k = 1,N_star
+              nc = Star_op(I,k)
+              X = X * DW_Ising_tau( nsigma%i(nc,nt)*nsigma%i(nc,ntp1) )
+           Enddo
            ! Flux remains invariant.
-           star_sigma_x  = x
+           star_sigma_x  = X
         endif
-        !Write(6,*) 'Out star_sigma_x'
-        
+
       end function star_sigma_x
 
 !--------------------------------------------------------------------
@@ -1019,12 +1074,12 @@
 !> \endverbatim
 !--------------------------------------------------------------------
       Real (Kind=Kind(0.d0)) function star_sigma_x_c(i,j,nt)
-        
+
         Implicit none
 
         Integer, Intent(IN) ::  i, j, nt
 
-        Integer :: I3, I4, J3,J4,  nt1
+        Integer :: k, nc, nt1
         Real (Kind=Kind(0.d0)) :: X
 
         nt1 = nt + 1
@@ -1035,79 +1090,19 @@
         elseif ( Abs(Ham_TZ2) < Zero ) then
            star_sigma_x_c = 1.d0
         else
-           !      I2
-           !  I3  I  I1
-           !      I4
-           !      J2
-           !  J3  J  J1
-           !      J4
-           I3 = Latt%nnlist(I,-1, 0)
-           I4 = Latt%nnlist(I, 0,-1)
-           J3 = Latt%nnlist(J,-1, 0)
-           J4 = Latt%nnlist(J, 0,-1)
-           If (J == Latt%nnlist(I,-1,0) ) then
-              !
-              !       J2  I2
-              !   J3  J   I  I1
-              !       J4  I4
-              !
-              X       = DW_Ising_tau( nsigma%i(Field_list(I ,1,1),nt)*nsigma%i(Field_list(I ,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I ,2,1),nt)*nsigma%i(Field_list(I ,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I4,2,1),nt)*nsigma%i(Field_list(I4,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J ,2,1),nt)*nsigma%i(Field_list(J ,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J3,1,1),nt)*nsigma%i(Field_list(J3,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J4,2,1),nt)*nsigma%i(Field_list(J4,2,1),nt1) )
-           elseif (J == Latt%nnlist(I,1,0) ) then
-              !
-              !       I2  J2
-              !   I3  I   J  J1
-              !       I4  J4
-              !
-              X       = DW_Ising_tau( nsigma%i(Field_list(I ,2,1),nt)*nsigma%i(Field_list(I ,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I3,1,1),nt)*nsigma%i(Field_list(I3,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I4,2,1),nt)*nsigma%i(Field_list(I4,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J ,1,1),nt)*nsigma%i(Field_list(J ,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J ,2,1),nt)*nsigma%i(Field_list(J ,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J4,2,1),nt)*nsigma%i(Field_list(J4,2,1),nt1) )
-           elseif (J == Latt%nnlist(I,0,-1) ) then
-              !
-              !           I3
-              !       I2  I  I1
-              !       J3  J  J1
-              !           J4
-              !
-              X   =     DW_Ising_tau( nsigma%i(Field_list(I ,1,1),nt)*nsigma%i(Field_list(I ,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I ,2,1),nt)*nsigma%i(Field_list(I ,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I3,1,1),nt)*nsigma%i(Field_list(I3,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J ,1,1),nt)*nsigma%i(Field_list(J ,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J3,1,1),nt)*nsigma%i(Field_list(J3,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J4,2,1),nt)*nsigma%i(Field_list(J4,2,1),nt1) )
-           elseif (J ==  Latt%nnlist(I,0,1) ) then
-              !
-              !           J3
-              !       J2  J  J1
-              !       I3  I  I1
-              !           I4
-              !
-              X   =     DW_Ising_tau( nsigma%i(Field_list(I ,1,1),nt)*nsigma%i(Field_list(I ,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I3,1,1),nt)*nsigma%i(Field_list(I3,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I4,2,1),nt)*nsigma%i(Field_list(I4,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J ,1,1),nt)*nsigma%i(Field_list(J ,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J ,2,1),nt)*nsigma%i(Field_list(J ,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J3,1,1),nt)*nsigma%i(Field_list(J3,1,1),nt1) )
-           else
-              X   =     DW_Ising_tau( nsigma%i(Field_list(I ,1,1),nt)*nsigma%i(Field_list(I ,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I ,2,1),nt)*nsigma%i(Field_list(I ,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I3,1,1),nt)*nsigma%i(Field_list(I3,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(I4,2,1),nt)*nsigma%i(Field_list(I4,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J ,1,1),nt)*nsigma%i(Field_list(J ,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J ,2,1),nt)*nsigma%i(Field_list(J ,2,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J3,1,1),nt)*nsigma%i(Field_list(J3,1,1),nt1) )* &
-                   &    DW_Ising_tau( nsigma%i(Field_list(J4,2,1),nt)*nsigma%i(Field_list(J4,2,1),nt1) )
-           endif
+           ! Bonds in both stars are flipped twice and drop out.
+           X = 1.d0
+           Do k = 1,N_star
+              nc = Star_op(I,k)
+              X = X * DW_Ising_tau( nsigma%i(nc,nt)*nsigma%i(nc,nt1) )
+           Enddo
+           Do k = 1,N_star
+              nc = Star_op(J,k)
+              If ( .not. any(Star_op(I,:) == nc) ) X = X * DW_Ising_tau( nsigma%i(nc,nt)*nsigma%i(nc,nt1) )
+           Enddo
            star_sigma_x_c = X
         endif
-        
+
       end function star_sigma_x_c
 
 
