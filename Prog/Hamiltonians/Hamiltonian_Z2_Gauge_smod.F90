@@ -109,6 +109,9 @@
       Integer, allocatable :: Bond_op(:,:), Op_bond(:,:), Op_sites(:,:), Plaq_op(:,:,:)
       Integer, allocatable :: Bond_plaq(:,:,:), Star_op(:,:), Hub_op(:)
       Logical, parameter   :: Debug_geometry = .true.
+      !>    Set by Ham_Trial if the pi-flux trial state is degenerate (bond modulation Trial_Delta applied)
+      Logical              :: Trial_open_shell = .false.
+      Real (Kind=Kind(0.d0)), parameter :: Trial_Delta = 0.01d0
 
     contains
       
@@ -219,6 +222,7 @@
                     Write(unit_info,*) 'Degen of right trial wave function: ', WF_R(nf)%Degen
                     Write(unit_info,*) 'Degen of left  trial wave function: ', WF_L(nf)%Degen
                  enddo
+                 if (Trial_open_shell) Write(unit_info,*) 'Warning: open-shell trial state, bond modulation Delta = ', Trial_Delta
               endif
               close(unit_info)
 #if defined(MPI)
@@ -344,33 +348,35 @@
 
           Implicit none
           
-          Integer                              :: nf, Ix, Iy, I, n
+          Integer                              :: nf, I, J, nc, n, pass
           Real (Kind=Kind(0.d0)), allocatable  :: H0(:,:),  U0(:,:), E0(:)
-          Real (Kind=Kind(0.d0)), parameter    :: Delta = 0.01d0
-          
+          Real (Kind=Kind(0.d0))               :: amp, Degen
+
           Allocate(WF_L(N_FL),WF_R(N_FL))
           do nf=1,N_FL
              Call WF_alloc(WF_L(nf),Ndim,N_part)
              Call WF_alloc(WF_R(nf),Ndim,N_part)
           enddo
 
-          
           Allocate(H0(Ndim,Ndim),  U0(Ndim, Ndim),  E0(Ndim) )
-          H0 = 0.d0; U0 = 0.d0;  E0=0.d0
-          Do I = 1,Latt%N
-             Ix = Latt%nnlist(I,1,0)
-             H0(I,  Ix) = -(1.d0   +   Delta*cos(Pi*real(Latt%list(I,1) + Latt%list(I,2),Kind(0.d0))))
-             H0(Ix, I ) = -(1.d0   +   Delta*cos(Pi*real(Latt%list(I,1) + Latt%list(I,2),Kind(0.d0))))
-             If (L2  > 1 ) Then
-                Iy = Latt%nnlist(I,0,1)
-                H0(I,  Iy) = -(1.d0  -   Delta)
-                H0(Iy, I ) = -(1.d0  -   Delta)
-             Endif
+          ! Pass 1: pure pi-flux H_T; pass 2 (only if open shell): bond modulation Delta
+          Trial_open_shell = .false.
+          Do pass = 1,2
+             amp = 0.d0
+             if (pass == 2) amp = Trial_Delta
+             H0 = 0.d0; U0 = 0.d0;  E0=0.d0
+             Do nc = 1,size(Op_bond,1)
+                If (Op_bond(nc,3) /= 1) cycle     ! gauge bonds only
+                I = Op_sites(nc,1);  J = Op_sites(nc,2)
+                H0(I,J) = -Ham_TZ2*s_pi(nc)*(1.d0 + amp*cos(Pi*real(Latt%list(I,1) + Latt%list(I,2),Kind(0.d0))))
+                H0(J,I) = H0(I,J)
+             Enddo
+             Call  Diag(H0,U0,E0)
+             Degen = E0(N_part+1) - E0(N_part)
+             If (pass == 1 .and. Degen >= 1.d-6) exit
+             If (pass == 1) Trial_open_shell = .true.
           Enddo
-          Call  Diag(H0,U0,E0)
-!!$          Do I = 1,Ndim
-!!$             Write(6,*) I,E0(I)
-!!$          Enddo
+
           Do nf = 1,N_FL
              do n=1,N_part
                 do I=1,Ndim
@@ -378,8 +384,8 @@
                    WF_R(nf)%P(I,n)=U0(I,n)
                 enddo
              enddo
-             WF_L(nf)%Degen = E0(N_part+1) - E0(N_part)
-             WF_R(nf)%Degen = E0(N_part+1) - E0(N_part)
+             WF_L(nf)%Degen = Degen
+             WF_R(nf)%Degen = Degen
           enddo
 
           Deallocate(H0,  U0,  E0 )
