@@ -107,6 +107,7 @@
 
       Type (Lattice),       target :: Latt
       Type (Unit_cell),     target :: Latt_unit
+      Type (Unit_cell),     target :: Latt_unit_flux   ! Norb=2: up / down triangle attached to each site
       Type (Hopping_Matrix_type), Allocatable :: Hopping_Matrix(:)
       Integer, allocatable :: List(:,:), Invlist(:,:)  ! For orbital structure of Unit cell
 
@@ -580,8 +581,9 @@
           Implicit none
           !>  Ltau=1 if time displaced correlations are considered.
           Integer, Intent(In) :: Ltau
-          Integer    ::  i, N
+          Integer    ::  i, N, Nt, N_eq
           Character (len=64) ::  Filename
+          Character (len=:), allocatable ::  Channel
 
           ! Scalar observables
           Allocate ( Obs_scal(10) )
@@ -613,6 +615,61 @@
              Call Obser_Vec_make(Obs_scal(I),N,Filename)
           enddo
 
+          ! Unit cell for the flux correlations: orbital 1 = up triangle, 2 = down triangle
+          Latt_unit_flux%Norb    = 2
+          Latt_unit_flux%N_coord = 0
+          Allocate( Latt_unit_flux%Orb_pos_p(2,2) )
+          Latt_unit_flux%Orb_pos_p(1,:) =       (Latt%a1_p(:) + Latt%a2_p(:))/3.d0
+          Latt_unit_flux%Orb_pos_p(2,:) = 2.d0*(Latt%a1_p(:) + Latt%a2_p(:))/3.d0
+
+          ! Equal time correlators
+          N_eq = 4
+          If (N_SUN == 2) N_eq = 5
+          Allocate ( Obs_eq(N_eq) )
+          Do I = 1,Size(Obs_eq,1)
+             Nt = 1
+             Channel = '--'
+             select case (I)
+             case (1)
+                Filename = "Green"
+                Call Obser_Latt_make(Obs_eq(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+             case (2)
+                Filename = "SpinZ"
+                Call Obser_Latt_make(Obs_eq(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+             case (3)
+                Filename = "Den"
+                Call Obser_Latt_make(Obs_eq(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+             case (4)
+                Filename = "Flux"
+                Call Obser_Latt_make(Obs_eq(I), Nt, Filename, Latt, Latt_unit_flux, Channel, dtau)
+             case (5)
+                Filename = "Pair"
+                Call Obser_Latt_make(Obs_eq(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+             case default
+                Write(6,*) ' Error in Alloc_obs '
+             end select
+          enddo
+
+          If (Ltau == 1) then
+             ! Time-displaced correlators
+             Allocate ( Obs_tau(3) )
+             Do I = 1,Size(Obs_tau,1)
+                select case (I)
+                case (1)
+                   Channel = 'P' ; Filename = "Green"
+                case (2)
+                   Channel = 'PH'; Filename = "SpinZ"
+                case (3)
+                   Channel = 'PH'; Filename = "Den"
+                case default
+                   Write(6,*) ' Error in Alloc_obs '
+                end select
+                Nt = Ltrot+1-2*Thtrot
+                If(Projector) Channel = 'T0'
+                Call Obser_Latt_make(Obs_tau(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+             enddo
+          endif
+
         End Subroutine Alloc_obs
 
 !--------------------------------------------------------------------
@@ -634,7 +691,8 @@
           Complex (Kind=Kind(0.d0)), allocatable :: GRC(:,:,:)
           Complex (Kind=Kind(0.d0)) :: ZP, ZS, Zkin, Zpar, Zgauss, Zpart, Zdouble
           Real    (Kind=Kind(0.d0)) :: X_sum, X, F_sum, P_up, P_dn, Theta_sum, Flips
-          Integer :: I, J, nf, nb, k
+          Integer :: I, J, nf, nb, k, imj, no_I, no_J
+          Real    (Kind=Kind(0.d0)), allocatable :: F_tri(:,:)
 
           ZP = PHASE/Real(Phase, kind(0.D0))
           ZS = Real(Phase, kind(0.D0))/Abs(Real(Phase, kind(0.D0)))
@@ -725,6 +783,53 @@
           Obs_scal(9 )%Obs_vec(1) = Obs_scal(9 )%Obs_vec(1) + Theta_sum/dble(Latt%N) * ZP*ZS
           Obs_scal(10)%Obs_vec(1) = Obs_scal(10)%Obs_vec(1) + Flips    /dble(Latt%N) * ZP*ZS
 
+          ! Equal-time correlations
+          Call Predefined_Obs_eq_Green_measure  ( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(1) )
+          Call Predefined_Obs_eq_SpinSUN_measure( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(2) )
+          Call Predefined_Obs_eq_Den_measure    ( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(3) )
+
+          ! Flux-flux correlations, F_1(I) = up triangle, F_2(I) = down triangle
+          Allocate( F_tri(Latt%N,2) )
+          Do I = 1,Latt%N
+             P_up = 1.d0; P_dn = 1.d0
+             Do k = 1,3
+                P_up = P_up * real(s_eff(Tri_up(I,k),Ntau),kind(0.d0))
+                P_dn = P_dn * real(s_eff(Tri_dn(I,k),Ntau),kind(0.d0))
+             Enddo
+             F_tri(I,1) = P_up
+             F_tri(I,2) = P_dn
+          Enddo
+          Obs_eq(4)%N        = Obs_eq(4)%N + 1
+          Obs_eq(4)%Ave_sign = Obs_eq(4)%Ave_sign + Real(ZS,kind(0.d0))
+          Do I = 1,Latt%N
+             Do J = 1,Latt%N
+                imj = Latt%imj(I,J)
+                Do no_I = 1,2
+                   Do no_J = 1,2
+                      Obs_eq(4)%Obs_Latt(imj,1,no_I,no_J) = Obs_eq(4)%Obs_Latt(imj,1,no_I,no_J) + &
+                           &                                F_tri(I,no_I)*F_tri(J,no_J) * ZP*ZS
+                   Enddo
+                Enddo
+             Enddo
+             Do no_I = 1,2
+                Obs_eq(4)%Obs_Latt0(no_I) = Obs_eq(4)%Obs_Latt0(no_I) + F_tri(I,no_I) * ZP*ZS
+             Enddo
+          Enddo
+          Deallocate( F_tri )
+
+          ! s-wave pairing correlations <Delta^dag_I Delta_J> + <Delta_J Delta^dag_I>
+          If (N_SUN == 2) then
+             Obs_eq(5)%N        = Obs_eq(5)%N + 1
+             Obs_eq(5)%Ave_sign = Obs_eq(5)%Ave_sign + Real(ZS,kind(0.d0))
+             Do I = 1,Latt%N
+                Do J = 1,Latt%N
+                   imj = Latt%imj(I,J)
+                   Obs_eq(5)%Obs_Latt(imj,1,1,1) = Obs_eq(5)%Obs_Latt(imj,1,1,1) + &
+                        &                          ( GRC(I,J,1)**2 + GR(J,I,1)**2 ) * ZP*ZS
+                Enddo
+             Enddo
+          endif
+
           deallocate(GRC)
         end Subroutine Obser
 
@@ -742,6 +847,17 @@
           Complex (Kind=Kind(0.d0)), INTENT(IN) :: GT0(Ndim,Ndim,N_FL),G0T(Ndim,Ndim,N_FL),G00(Ndim,Ndim,N_FL),GTT(Ndim,Ndim,N_FL)
           Complex (Kind=Kind(0.d0)), INTENT(IN) :: Phase
           Real    (Kind=Kind(0.d0)), INTENT(IN) :: Mc_step_weight
+
+          !Locals
+          Complex (Kind=Kind(0.d0)) :: ZP, ZS
+
+          ZP = PHASE/Real(Phase, kind(0.D0))
+          ZS = Real(Phase, kind(0.D0))/Abs(Real(Phase, kind(0.D0)))
+          ZS = ZS * Mc_step_weight
+
+          Call Predefined_Obs_tau_Green_measure  ( Latt, Latt_unit, List, NT, GT0,G0T,G00,GTT,  N_SUN, ZS, ZP, Obs_tau(1) )
+          Call Predefined_Obs_tau_SpinSUN_measure( Latt, Latt_unit, List, NT, GT0,G0T,G00,GTT,  N_SUN, ZS, ZP, Obs_tau(2) )
+          Call Predefined_Obs_tau_Den_measure    ( Latt, Latt_unit, List, NT, GT0,G0T,G00,GTT,  N_SUN, ZS, ZP, Obs_tau(3) )
 
         end Subroutine OBSERT
 
