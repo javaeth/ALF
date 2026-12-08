@@ -70,6 +70,7 @@
 
        Public Fields
        Public Fields_init
+       Public Fields_Phi_value
 
        Private
        Real (Kind=Kind(0.d0))  :: Phi_st(-2:2,2),  Gama_st(-2:2,2)
@@ -115,22 +116,36 @@
         Class (Fields) :: this
         Integer, INTENT(IN) ::  n_op, n_tau
 
+        Fields_Phi = Fields_Phi_value(this%f(n_op,n_tau), this%t(n_op))
 
-        select case (this%t(n_op))
+      end function Fields_Phi
+
+!--------------------------------------------------------------------
+!> @brief
+!> Returns Phi of a single field value f of type t, without needing a Fields object.
+!-------------------------------------------------------------------
+
+      Complex (Kind=Kind(0.d0)) function  Fields_Phi_value(f,t)
+
+        Implicit none
+        Complex (Kind=Kind(0.d0)), INTENT(IN) :: f
+        Integer,                   INTENT(IN) :: t
+
+        select case (t)
         case(1)
-           Fields_Phi = cmplx(Phi_st(Nint(real(this%f(n_op,n_tau))),1), 0.d0,kind(0.d0))
+           Fields_Phi_value = cmplx(Phi_st(Nint(real(f)),1), 0.d0,kind(0.d0))
         case(2)
-           Fields_Phi = cmplx(Phi_st(Nint(real(this%f(n_op,n_tau))),2), 0.d0,kind(0.d0))
+           Fields_Phi_value = cmplx(Phi_st(Nint(real(f)),2), 0.d0,kind(0.d0))
         case(3)
-           Fields_Phi = cmplx(real(this%f(n_op,n_tau),kind(0.d0))     , 0.d0,kind(0.d0))
+           Fields_Phi_value = cmplx(real(f,kind(0.d0))     , 0.d0,kind(0.d0))
         case(4)
-           Fields_Phi = cmplx(Phi_st(Nint(real(this%f(n_op,n_tau))),2),0.d0,kind(0.d0)) * &
-                &       sqrt(cmplx( 1.d0 +  aimag(this%f(n_op,n_tau)), 0.d0,kind(0.d0)) )
+           Fields_Phi_value = cmplx(Phi_st(Nint(real(f)),2),0.d0,kind(0.d0)) * &
+                &       sqrt(cmplx( 1.d0 +  aimag(f), 0.d0,kind(0.d0)) )
         case default
            Write(error_unit,*) 'Error in Fields_Phi'
            CALL Terminate_on_error(ERROR_FIELDS,__FILE__,__LINE__)
         end select
-      end function Fields_Phi
+      end function Fields_Phi_value
 
 !-------------------------------------------------------------------
 !> @author

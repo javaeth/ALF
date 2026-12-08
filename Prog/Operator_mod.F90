@@ -540,7 +540,7 @@ Contains
 !>       computed  on the fly
 !>
 !> @param[inout] Mat Complex Dimension(:,:)
-!> * On exit Mat = Mat*Op ( exp(nsigma_single%phi(1,1)*g* P^T O T) )
+!> * On exit Mat = Mat*Op ( exp(phi_single*g* P^T O T) )
 !> @param[in] Op Type(Operator)
 !> * The Operator containing g and the sparse matrix P^T O P 
 !> @param[in]  HS_Field Complex
@@ -564,11 +564,10 @@ Contains
     ! Local 
     Integer :: I, N1, N2, sp
     Complex (Kind=Kind(0.d0)) :: ExpMat (Op%n,Op%n), g_loc
-    Type  (Fields)            :: nsigma_single   
+    Complex (Kind=Kind(0.d0)) :: phi_single
     
-    Call nsigma_single%make(1,1)
-    nsigma_single%f(1,1) = HS_field 
-    nsigma_single%t(1)   = op%type
+    phi_single = cmplx(0.d0,0.d0,kind(0.d0))
+    if (op%type > 0) phi_single = Fields_Phi_value(HS_Field, op%type)
 
     N1=size(Mat,1)
     N2=size(Mat,2)
@@ -583,9 +582,9 @@ Contains
         if (Op%g_t_alloc) then
             do I=1,Op%N
                 if ( cop == 'c' .or. cop =='C' ) then
-                   call ZSCAL(N1,conjg(exp(sign*nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I))),Mat(1,Op%P(I)),1)
+                   call ZSCAL(N1,conjg(exp(sign*phi_single*Op%g_t(nt)*Op%E(I))),Mat(1,Op%P(I)),1)
                 else
-                   call ZSCAL(N1,exp(sign*nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I)),Mat(1,Op%P(I)),1)
+                   call ZSCAL(N1,exp(sign*phi_single*Op%g_t(nt)*Op%E(I)),Mat(1,Op%P(I)),1)
                 endif
             enddo
         else
@@ -599,7 +598,7 @@ Contains
         endif
        else
           if (Op%g_t_alloc) then
-            call Op_exp(sign*nsigma_single%phi(1,1)*Op%g_t(nt),Op,expmat)
+            call Op_exp(sign*phi_single*Op%g_t(nt),Op,expmat)
             call ZSLGEMM('r',cop,Op%N,N1,N2,expmat,Op%P,Mat)
           else
             call ZSLGEMM('r',cop,Op%N,N1,N2,Op%M_exp(:,:,sp+op%type+1),Op%P,Mat)
@@ -609,13 +608,13 @@ Contains
        if ( Op%diag ) then
           do I=1,Op%N
              if ( cop == 'c' .or. cop =='C' ) then
-                call ZSCAL(N1,conjg(exp(sign*nsigma_single%phi(1,1)*g_loc*Op%E(I))),Mat(1,Op%P(I)),1)
+                call ZSCAL(N1,conjg(exp(sign*phi_single*g_loc*Op%E(I))),Mat(1,Op%P(I)),1)
              else
-                call ZSCAL(N1,exp(sign*nsigma_single%phi(1,1)*g_loc*Op%E(I)),Mat(1,Op%P(I)),1)
+                call ZSCAL(N1,exp(sign*phi_single*g_loc*Op%E(I)),Mat(1,Op%P(I)),1)
              endif
           enddo
        else
-          call Op_exp(sign*g_loc*nsigma_single%phi(1,1),Op,expmat)
+          call Op_exp(sign*g_loc*phi_single,Op,expmat)
           call ZSLGEMM('r',cop,Op%N,N1,N2,expmat,Op%P,Mat)
        endif
     endif
@@ -629,12 +628,12 @@ Contains
 !>
 !> @brief 
 !> Out   For  nsigma_single%f(1,1) =  HS_Field   the  routine  computes 
-!>       Op%Mat =  Op ( exp( nsigma_single%phi(1,1)*g* P^T O T) ) * Mat
+!>       Op%Mat =  Op ( exp( phi_single*g* P^T O T) ) * Mat
 !>       For  Op%type = 1,2  the  exponential is  stored. Otherwise  it is
 !>       computed  on the fly
 !
 !> @param[inout] Mat Complex Dimension(:,:)
-!> * On exit Mat = Op ( exp(nsigma_single%phi(1,1)*g* P^T O T) )* Mat
+!> * On exit Mat = Op ( exp(phi_single*g* P^T O T) )* Mat
 !> @param[in] Op Type(Operator)
 !> * The Operator containing g and the sparse matrix P^T O P 
 !> @param[in] Hs_Field Complex
@@ -656,11 +655,10 @@ Contains
     ! Local 
     Integer :: I, N1, N2, sp
     Complex (Kind=Kind(0.d0)) :: ExpMat (Op%n,Op%n), g_loc
-    Type  (Fields)   :: nsigma_single
+    Complex (Kind=Kind(0.d0)) :: phi_single
     
-    Call nsigma_single%make(1,1)
-    nsigma_single%f(1,1) = Hs_Field
-    nsigma_single%t(1)   = op%type
+    phi_single = cmplx(0.d0,0.d0,kind(0.d0))
+    if (op%type > 0) phi_single = Fields_Phi_value(HS_Field, op%type)
 
     N1=size(Mat,1)
     N2=size(Mat,2)
@@ -677,9 +675,9 @@ Contains
         if (op%g_t_alloc) then
             do I=1,Op%N
                 if ( cop == 'c' .or. cop =='C' ) then
-                    call ZSCAL(N2,conjg(exp(nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I))),Mat(Op%P(I),1),N1)
+                    call ZSCAL(N2,conjg(exp(phi_single*Op%g_t(nt)*Op%E(I))),Mat(Op%P(I),1),N1)
                 else
-                    call ZSCAL(N2,exp(nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I)),Mat(Op%P(I),1),N1)
+                    call ZSCAL(N2,exp(phi_single*Op%g_t(nt)*Op%E(I)),Mat(Op%P(I),1),N1)
                 endif
             enddo
         else
@@ -694,7 +692,7 @@ Contains
         endif
        else
         if (op%g_t_alloc) then
-            call Op_exp(Op%g_t(nt)*nsigma_single%phi(1,1),Op,expmat)
+            call Op_exp(Op%g_t(nt)*phi_single,Op,expmat)
             call ZSLGEMM('L',cop,Op%N,N1,N2,expmat,Op%P,Mat)
         else
           call ZSLGEMM('L',cop,Op%N,N1,N2,Op%M_exp(:,:,sp+op%type+1),Op%P,Mat)
@@ -704,13 +702,13 @@ Contains
        if ( Op%diag ) then
           do I=1,Op%N
              if ( cop == 'c' .or. cop =='C' ) then
-                call ZSCAL(N2,conjg(exp(nsigma_single%phi(1,1)*g_loc*Op%E(I))),Mat(Op%P(I),1),N1)
+                call ZSCAL(N2,conjg(exp(phi_single*g_loc*Op%E(I))),Mat(Op%P(I),1),N1)
              else
-                call ZSCAL(N2,exp(nsigma_single%phi(1,1)*g_loc*Op%E(I)),Mat(Op%P(I),1),N1)
+                call ZSCAL(N2,exp(phi_single*g_loc*Op%E(I)),Mat(Op%P(I),1),N1)
              endif
           enddo
        else
-          call Op_exp(g_loc*nsigma_single%phi(1,1),Op,expmat)
+          call Op_exp(g_loc*phi_single,Op,expmat)
           call ZSLGEMM('L',cop,Op%N,N1,N2,expmat,Op%P,Mat)
        endif
     endif
@@ -755,11 +753,10 @@ Contains
     Complex (Kind=Kind(0.d0)) :: VH1(Op%N,Op%N)
     Integer :: I,sp
     Complex (kind=kind(0.d0)) :: g_loc
-    Type  (Fields)   :: nsigma_single
+    Complex (Kind=Kind(0.d0)) :: phi_single
 
-    Call nsigma_single%make(1,1)
-    nsigma_single%f(1,1) = HS_Field
-    nsigma_single%t(1)   = op%type
+    phi_single = cmplx(0.d0,0.d0,kind(0.d0))
+    if (op%type > 0) phi_single = Fields_Phi_value(HS_Field, op%type)
 
     if ( op%type < 3 ) then
        sp = nint(Real(HS_Field))
@@ -767,10 +764,10 @@ Contains
           if(Op%diag) then
             if (op%g_t_alloc) then
                 do I=1,Op%N
-                    call ZSCAL(Ndim,exp( nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I)),Mat(Op%P(I),1),Ndim)
+                    call ZSCAL(Ndim,exp( phi_single*Op%g_t(nt)*Op%E(I)),Mat(Op%P(I),1),Ndim)
                 enddo
                 do I=1,Op%N
-                    call ZSCAL(Ndim,exp(-nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I)),Mat(1,Op%P(I)),1)
+                    call ZSCAL(Ndim,exp(-phi_single*Op%g_t(nt)*Op%E(I)),Mat(1,Op%P(I)),1)
                 enddo
             else
              do I=1,Op%N
@@ -783,11 +780,11 @@ Contains
           else
             if (op%g_t_alloc) then
                 Do i = 1,Op%N
-                   VH1(:,i)=Op%U(:,i)*exp(-nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I))
+                   VH1(:,i)=Op%U(:,i)*exp(-phi_single*Op%g_t(nt)*Op%E(I))
                 Enddo
                 call ZSLGEMM('r','n',Op%n,Ndim,Ndim,VH1,Op%P,Mat)
                 Do i = 1,Op%N
-                   VH1(:,i)=exp(nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I))*conjg(Op%U(:,i))
+                   VH1(:,i)=exp(phi_single*Op%g_t(nt)*Op%E(I))*conjg(Op%U(:,i))
                 Enddo
                 call ZSLGEMM('l','T',Op%n,Ndim,Ndim,VH1,Op%P,Mat)
 
@@ -812,18 +809,18 @@ Contains
         if (op%g_t_alloc) g_loc = Op%g_t(nt)
           if(Op%diag) then
              do I=1,Op%N
-                call ZSCAL(Ndim,exp( nsigma_single%phi(1,1)*g_loc*Op%E(I)),Mat(Op%P(I),1),Ndim)
+                call ZSCAL(Ndim,exp( phi_single*g_loc*Op%E(I)),Mat(Op%P(I),1),Ndim)
              enddo
              do I=1,Op%N
-                call ZSCAL(Ndim,exp(-nsigma_single%phi(1,1)*g_loc*Op%E(I)),Mat(1,Op%P(I)),1)
+                call ZSCAL(Ndim,exp(-phi_single*g_loc*Op%E(I)),Mat(1,Op%P(I)),1)
              enddo
           else
              Do i = 1,Op%N
-                VH1(:,i)=Op%U(:,i)*exp(-nsigma_single%phi(1,1)*g_loc*Op%E(I))
+                VH1(:,i)=Op%U(:,i)*exp(-phi_single*g_loc*Op%E(I))
              Enddo
              call ZSLGEMM('r','n',Op%n,Ndim,Ndim,VH1,Op%P,Mat)
              Do i = 1,Op%N
-                VH1(:,i)=exp(nsigma_single%phi(1,1)*g_loc*Op%E(I))*conjg(Op%U(:,i))
+                VH1(:,i)=exp(phi_single*g_loc*Op%E(I))*conjg(Op%U(:,i))
              Enddo
              call ZSLGEMM('l','T',Op%n,Ndim,Ndim,VH1,Op%P,Mat)
           endif
@@ -872,11 +869,10 @@ Contains
     Integer :: n, i, sp
     Complex (Kind = Kind(0.D0)) :: VH1(Op%N,OP%N)
     Complex (Kind = Kind(0.D0)) :: g_loc
-    Type  (Fields)   :: nsigma_single
+    Complex (Kind=Kind(0.d0)) :: phi_single
 
-    Call nsigma_single%make(1,1)
-    nsigma_single%f(1,1) = HS_Field
-    nsigma_single%t(1)   = op%type
+    phi_single = cmplx(0.d0,0.d0,kind(0.d0))
+    if (op%type > 0) phi_single = Fields_Phi_value(HS_Field, op%type)
 
     if ( op%type < 3 ) then
        sp = nint(Real(HS_Field))
@@ -884,10 +880,10 @@ Contains
           if(Op%diag) then
              if (op%g_t_alloc) then
                 do I=1,Op%N
-                   call ZSCAL(Ndim,exp(-nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I)),Mat(Op%P(I),1),Ndim)
+                   call ZSCAL(Ndim,exp(-phi_single*Op%g_t(nt)*Op%E(I)),Mat(Op%P(I),1),Ndim)
                 enddo
                 do I=1,Op%N
-                   call ZSCAL(Ndim,exp(nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(I)),Mat(1,Op%P(I)),1)
+                   call ZSCAL(Ndim,exp(phi_single*Op%g_t(nt)*Op%E(I)),Mat(1,Op%P(I)),1)
                 enddo
              else
                 do I=1,Op%N
@@ -900,11 +896,11 @@ Contains
           else
              if (op%g_t_alloc) then
                 Do n = 1,Op%N
-                   VH1(:,n)=Op%U(:,n)*exp(-nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(n))
+                   VH1(:,n)=Op%U(:,n)*exp(-phi_single*Op%g_t(nt)*Op%E(n))
                 Enddo
                 call ZSLGEMM('l','n',Op%n,Ndim,Ndim,VH1,Op%P,Mat)
                 Do n = 1,Op%N
-                   VH1(:,n)=exp(nsigma_single%phi(1,1)*Op%g_t(nt)*Op%E(n))*conjg(Op%U(:,n))
+                   VH1(:,n)=exp(phi_single*Op%g_t(nt)*Op%E(n))*conjg(Op%U(:,n))
                 Enddo
                 call ZSLGEMM('r','T',Op%n,Ndim,Ndim,VH1,Op%P,Mat)
              else
@@ -928,18 +924,18 @@ Contains
           if (op%g_t_alloc) g_loc = Op%g_t(nt)
           if(Op%diag) then
              do I=1,Op%N
-                call ZSCAL(Ndim,exp(-nsigma_single%phi(1,1)*g_loc*Op%E(I)),Mat(Op%P(I),1),Ndim)
+                call ZSCAL(Ndim,exp(-phi_single*g_loc*Op%E(I)),Mat(Op%P(I),1),Ndim)
              enddo
              do I=1,Op%N
-                call ZSCAL(Ndim,exp( nsigma_single%phi(1,1)*g_loc*Op%E(I)),Mat(1,Op%P(I)),1)
+                call ZSCAL(Ndim,exp( phi_single*g_loc*Op%E(I)),Mat(1,Op%P(I)),1)
              enddo
           else
              Do n = 1,Op%N
-                VH1(:,n)=Op%U(:,n)*exp(-nsigma_single%phi(1,1)*g_loc*Op%E(n))
+                VH1(:,n)=Op%U(:,n)*exp(-phi_single*g_loc*Op%E(n))
              Enddo
              call ZSLGEMM('l','n',Op%n,Ndim,Ndim,VH1,Op%P,Mat)
              Do n = 1,Op%N
-                VH1(:,n)=exp(nsigma_single%phi(1,1)*g_loc*Op%E(n))*conjg(Op%U(:,n))
+                VH1(:,n)=exp(phi_single*g_loc*Op%E(n))*conjg(Op%U(:,n))
              Enddo
              call ZSLGEMM('r','T',Op%n,Ndim,Ndim,VH1,Op%P,Mat)
           endif
