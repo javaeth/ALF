@@ -1,0 +1,123 @@
+!=======================================================================================
+!  Input variables for a general ALF run
+!---------------------------------------------------------------------------------------
+&VAR_ham_name
+ham_name = "Z2_Gauge_Tri"
+/
+
+&VAR_lattice               !! Parameters defining the specific lattice and base model
+L1           = 6            ! Length in direction a_1 (must be even for the pi-flux trial state)
+L2           = 6            ! Length in direction a_2
+Lattice_type = "Triangular" ! Only the triangular lattice is implemented
+Model        = "Z2_Gauge_Tri"
+/
+
+&VAR_Model_Generic         !! Common model parameters
+                            ! Note: no Checkerboard/Phi_X/Phi_Y/Bulk/N_Phi here; Op_T only carries the
+                            ! chemical potential (all hopping sits in the bond operators).
+Symm         = .F.          ! Whether symmetrization takes place
+N_SUN        = 2            ! Number of colors (= spin)
+N_FL         = 1            ! Number of flavors (must be 1)
+Dtau         = 0.1d0        ! Thereby Ltrot=Beta/dtau
+Beta         = 1.d0         ! Projective: length of the measurement window
+Projector    = .T.          ! Whether the projective algorithm is used
+Theta        = 12.d0        ! Projection parameter (Theta = 2L as in arXiv:2611.16988)
+/
+
+&VAR_QMC                   !! Variables for the QMC run
+Nwrap                = 10   ! Stabilization. Green functions will be computed from 
+                            ! scratch after each time interval Nwrap*Dtau
+NSweep               = 20   ! Number of sweeps
+NBin                 = 5    ! Number of bins
+Ltau                 = 1    ! 1 to calculate time-displaced Green functions; 0 otherwise
+LOBS_ST              = 0    ! Start measurements at time slice LOBS_ST
+LOBS_EN              = 0    ! End measurements at time slice LOBS_EN
+CPU_MAX              = 0.0  ! Code stops after CPU_MAX hours, if 0 or not
+                            ! specified, the code stops after Nbin bins
+Propose_S0           = .F.  ! Proposes single spin flip moves with probability exp(-S0) 
+Global_moves         = .F.  ! Allows for global moves in space and time 
+N_Global             = 1    ! Number of global moves per sweep 
+Global_tau_moves     = .T.  ! Required for Constraint = .T. (theta moves on slice Ltrot)
+N_Global_tau         = 1    ! Number of global moves that will be carried out on a 
+                            ! single time slice
+Sequential           = .T.  ! Sequantial moves
+Nt_sequential_start  = 0    ! One can combine sequential and global moves on a time slice
+Nt_sequential_end    = -1   ! The program then carries out sequential local moves in the
+                            ! range [Nt_sequential_start, Nt_sequential_end] followed by
+                            ! N_Global_tau global moves
+Langevin            = .F.   ! Langevin update
+Delta_t_Langevin_HMC=0.1    ! Default time step for Langevin and HMC updates
+Max_Force           = 5.0   ! Max Force for  Langevin
+
+HMC                 = .F.   ! HMC update
+N_HMC_sweeps        = 1     ! # of HMC updates between  sequential ones
+Leapfrog_steps      = 1     ! Number of leapfrog iterations
+
+Amplitude           = 1.d0  ! For update of  type=3,4  fields
+
+Sequential_MALA           = .F.  ! Sequential MALA updates. Requires continuous fields
+Delta_t_MALA_sequential   = 0.1d0 ! Time step for sequential MALA updates
+Max_Force_MALA_sequential = 1.d0 ! Maximum force for sequential MALA updates
+
+Global_tau_MALA_moves     = .F.  ! Allows for global tau MALA updates
+N_Global_tau_MALA         = 1    ! Number of global tau MALA moves
+Delta_t_MALA_global_tau   = 0.1d0 ! Time step for global tau MALA updates
+Max_Force_MALA_global_tau = 1.d0 ! Maximum force for global tau MALA updates
+
+Global_MALA_moves         = .F.  ! Allows for global MALA updates
+N_Global_MALA_sweeps      = 1    ! Number of global MALA sweeps
+Delta_t_MALA_global       = 0.1d0 ! Time step for global MALA updates
+Max_Force_MALA_global     = 1.d0 ! Maximum force for global MALA updates
+/
+
+&VAR_errors                !! Variables for analysis programs
+n_skip  = 1                 ! Number of bins that to be skipped.
+N_rebin = 1                 ! Rebinning  
+N_Cov   = 0                 ! If set to 1 covariance computed for non-equal-time
+                            ! correlation functions
+Extended_Zone = .F.         ! If true  carries out the Fourier transform in the extened zone scheme.
+N_BZ_Zones =1               ! Number of Brillouin zones that will be covered 
+                            ! if extended zone scheme is activated. Default = Norb
+/  
+
+&VAR_TEMP                  !! Variables for parallel tempering
+N_exchange_steps      = 6   ! Number of exchange moves #[see Eq.~\eqref{eq:exchangestep}]#
+N_Tempering_frequency = 10  ! The frequency in units of sweeps at which the
+                            ! exchange moves are carried out
+mpi_per_parameter_set = 2   ! Number of mpi-processes per parameter set
+Tempering_calc_det    = .T. ! Specifies whether the fermion weight has to be taken
+                            ! into account while tempering. The default is .true.,
+                            ! and it can be set to .F. if the parameters that
+                            ! get varied only enter the Ising action S_0
+/
+
+&VAR_Max_Stoch             !! Variables for Stochastic Maximum entropy
+Ngamma     = 400            ! Number of Dirac delta-functions for parametrization
+Om_st      = -10.d0         ! Frequency range lower bound
+Om_en      = 10.d0          ! Frequency range upper bound
+NDis       = 2000           ! Number of boxes for histogram
+Nbins      = 250            ! Number of bins for Monte Carlo
+Nsweeps    = 70             ! Number of sweeps per bin
+NWarm      = 20             ! The Nwarm first bins will be ommitted
+N_alpha    = 14             ! Number of temperatures
+alpha_st   = 1.d0           ! Smallest inverse temperature increment for inverse
+R          = 1.2d0          ! temperature (see above) 
+Checkpoint = .F.            ! Whether to produce dump files, allowing the simulation
+                            ! to be resumed later on
+Tolerance  = 0.1d0          ! Data points for which the relative error exceeds the
+                            ! tolerance threshold will be omitted.
+Stochastic =.true.          ! If  true,  then  stochastic MaxEnt is used
+                            ! If  false, then  classic  MaxEnt is used
+/
+
+&VAR_Z2_Gauge_Tri          !! Variables for the Z2 gauge theory on the triangular lattice
+Ham_t         = 1.d0        ! Fermion hopping amplitude t in t*Z_b*K_b
+Ham_h         = 0.3d0       ! Transverse field h (must be > 0)
+Ham_chem      = 0.d0        ! Chemical potential (0 = half filling by symmetry)
+N_part        = -1          ! Particles per flavor in trial state; <0 -> Ndim/2
+Trial_eps     = 1.d-4       ! Weak perturbation if the pi-flux trial state is degenerate
+Constraint    = .T.         ! Impose Gauss law Q_i = +1 via projector
+N_theta_moves = -1          ! theta-flip attempts per visit of slice Ltrot; <0 -> 10*N_sites
+/
+
+! slash terminates namelist statement - DO NOT REMOVE
