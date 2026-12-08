@@ -610,13 +610,18 @@
 !--------------------------------------------------------------------
 !> @brief
 !> Initial field: one random +-1 per bond, constant in imaginary time.
+!> With Constraint, every theta_I starts at a random 0 or 1. Starting from theta = 0 everywhere is
+!> the unconstrained weight, and at finite T single theta flips (which twist the tau boundary of
+!> 6 bonds at once) are accepted so rarely that theta would not relax. When Q_i = +1 dominates,
+!> the theta distribution of the constrained ensemble is nearly uniform, so this starts close to
+!> equilibrium; the bond spins then adapt to the twisted boundaries through sequential updates.
 !--------------------------------------------------------------------
         Subroutine  Hamiltonian_set_nsigma(Initial_field)
 
           Implicit none
           Complex (Kind=Kind(0.d0)), allocatable, dimension(:,:), Intent(INOUT) :: Initial_field
 
-          Integer :: nb, nt
+          Integer :: nb, nt, I
           Real (Kind=Kind(0.d0)) :: X
 
           Allocate( Initial_field(N_ops, Ltrot) )
@@ -628,6 +633,15 @@
                 Initial_field(nb,nt) = cmplx(X, 0.d0, kind(0.d0))
              Enddo
           Enddo
+          If (Constraint) then
+             Do I = 1,Latt%N
+                X = 0.d0
+                If ( ranf_wrap() > 0.5d0 ) X = 1.d0
+                Do nt = 1,Ltrot
+                   Initial_field(N_bonds+I,nt) = cmplx(X, 0.d0, kind(0.d0))
+                Enddo
+             Enddo
+          endif
 
         end Subroutine Hamiltonian_set_nsigma
 
