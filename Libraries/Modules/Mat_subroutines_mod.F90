@@ -77,6 +77,8 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
         INTEGER                  , INTENT(IN)   , DIMENSION(N)   :: P
 
         COMPLEX (KIND=KIND(0.D0)), DIMENSION(:,:), ALLOCATABLE :: WORK, WORK2
+        ! Fixed-size work space for N <= 8 (no heap allocation on every call)
+        COMPLEX (KIND=KIND(0.D0)) :: WS(8,8)
         Complex (Kind = Kind(0.D0)) :: alpha, beta, Z(8)
         INTEGER :: I, L, IDX, NUMBLOCKS, op_id
         INTEGER, DIMENSION(:), ALLOCATABLE :: IDXLIST, DIMLIST
@@ -132,19 +134,18 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               DIMLIST(NUMBLOCKS)=L
           ENDIF
         ELSEIF(N>1) THEN
-          ALLOCATE(WORK(N,N))
           IF( op_id==0) THEN
-            CALL ZLACPY('A', N, N, A(1,1), N, WORK(1,1), N)
+            CALL ZLACPY('A', N, N, A(1,1), N, WS(1,1), 8)
           ELSEIF( op_id==1 ) then
             DO I=1,N
             DO L=1,N
-              WORK(I,L)=A(L,I)
+              WS(I,L)=A(L,I)
             ENDDO
             ENDDO
           ELSE
             DO I=1,N
             DO L=1,N
-              WORK(I,L)=conjg(A(L,I))
+              WS(I,L)=conjg(A(L,I))
             ENDDO
             ENDDO
           ENDIF
@@ -173,22 +174,21 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
 !               Z(6)=Mat(P(2),I+2)
 !               Z(7)=Mat(P(1),I+3)
 !               Z(8)=Mat(P(2),I+3)
-!               Mat(P(1),I)=WORK(1,1)*Z(1)+WORK(1,2)*Z(2)
-!               Mat(P(2),I)=WORK(2,1)*Z(1)+WORK(2,2)*Z(2)
-!               Mat(P(1),I+1)=WORK(1,1)*Z(3)+WORK(1,2)*Z(4)
-!               Mat(P(2),I+1)=WORK(2,1)*Z(3)+WORK(2,2)*Z(4)
-!               Mat(P(1),I+2)=WORK(1,1)*Z(5)+WORK(1,2)*Z(6)
-!               Mat(P(2),I+2)=WORK(2,1)*Z(5)+WORK(2,2)*Z(6)
-!               Mat(P(1),I+3)=WORK(1,1)*Z(7)+WORK(1,2)*Z(8)
-!               Mat(P(2),I+3)=WORK(2,1)*Z(7)+WORK(2,2)*Z(8)
+!               Mat(P(1),I)=WS(1,1)*Z(1)+WS(1,2)*Z(2)
+!               Mat(P(2),I)=WS(2,1)*Z(1)+WS(2,2)*Z(2)
+!               Mat(P(1),I+1)=WS(1,1)*Z(3)+WS(1,2)*Z(4)
+!               Mat(P(2),I+1)=WS(2,1)*Z(3)+WS(2,2)*Z(4)
+!               Mat(P(1),I+2)=WS(1,1)*Z(5)+WS(1,2)*Z(6)
+!               Mat(P(2),I+2)=WS(2,1)*Z(5)+WS(2,2)*Z(6)
+!               Mat(P(1),I+3)=WS(1,1)*Z(7)+WS(1,2)*Z(8)
+!               Mat(P(2),I+3)=WS(2,1)*Z(7)+WS(2,2)*Z(8)
 !             ENDDO
             DO I=1,M2!4*L,M2
               Z(1)=Mat(P(1),I)
               Z(2)=Mat(P(2),I)
-              Mat(P(1),I)=WORK(1,1)*Z(1)+WORK(1,2)*Z(2)
-              Mat(P(2),I)=WORK(2,1)*Z(1)+WORK(2,2)*Z(2)
+              Mat(P(1),I)=WS(1,1)*Z(1)+WS(1,2)*Z(2)
+              Mat(P(2),I)=WS(2,1)*Z(1)+WS(2,2)*Z(2)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (3)
             ! perform inplace matmult
 !             L=M2/2
@@ -199,22 +199,21 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
 !               Z(4)=Mat(P(1),I+1)
 !               Z(5)=Mat(P(2),I+1)
 !               Z(6)=Mat(P(3),I+1)
-!               Mat(P(1),I)=WORK(1,1)*Z(1)+WORK(1,2)*Z(2)+WORK(1,3)*Z(3)
-!               Mat(P(2),I)=WORK(2,1)*Z(1)+WORK(2,2)*Z(2)+WORK(2,3)*Z(3)
-!               Mat(P(3),I)=WORK(3,1)*Z(1)+WORK(3,2)*Z(2)+WORK(3,3)*Z(3)
-!               Mat(P(1),I+1)=WORK(1,1)*Z(4)+WORK(1,2)*Z(5)+WORK(1,3)*Z(6)
-!               Mat(P(2),I+1)=WORK(2,1)*Z(4)+WORK(2,2)*Z(5)+WORK(2,3)*Z(6)
-!               Mat(P(3),I+1)=WORK(3,1)*Z(4)+WORK(3,2)*Z(5)+WORK(3,3)*Z(6)
+!               Mat(P(1),I)=WS(1,1)*Z(1)+WS(1,2)*Z(2)+WS(1,3)*Z(3)
+!               Mat(P(2),I)=WS(2,1)*Z(1)+WS(2,2)*Z(2)+WS(2,3)*Z(3)
+!               Mat(P(3),I)=WS(3,1)*Z(1)+WS(3,2)*Z(2)+WS(3,3)*Z(3)
+!               Mat(P(1),I+1)=WS(1,1)*Z(4)+WS(1,2)*Z(5)+WS(1,3)*Z(6)
+!               Mat(P(2),I+1)=WS(2,1)*Z(4)+WS(2,2)*Z(5)+WS(2,3)*Z(6)
+!               Mat(P(3),I+1)=WS(3,1)*Z(4)+WS(3,2)*Z(5)+WS(3,3)*Z(6)
 !             ENDDO
             DO I=1,M2!2*L,M2
               Z(1)=Mat(P(1),I)
               Z(2)=Mat(P(2),I)
               Z(3)=Mat(P(3),I)
-              Mat(P(1),I)=WORK(1,1)*Z(1)+WORK(1,2)*Z(2)+WORK(1,3)*Z(3)
-              Mat(P(2),I)=WORK(2,1)*Z(1)+WORK(2,2)*Z(2)+WORK(2,3)*Z(3)
-              Mat(P(3),I)=WORK(3,1)*Z(1)+WORK(3,2)*Z(2)+WORK(3,3)*Z(3)
+              Mat(P(1),I)=WS(1,1)*Z(1)+WS(1,2)*Z(2)+WS(1,3)*Z(3)
+              Mat(P(2),I)=WS(2,1)*Z(1)+WS(2,2)*Z(2)+WS(2,3)*Z(3)
+              Mat(P(3),I)=WS(3,1)*Z(1)+WS(3,2)*Z(2)+WS(3,3)*Z(3)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (4)
             ! perform inplace matmult
             DO I=1,M2
@@ -222,12 +221,11 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(2)=Mat(P(2),I)
               Z(3)=Mat(P(3),I)
               Z(4)=Mat(P(4),I)
-              Mat(P(1),I)=WORK(1,1)*Z(1)+WORK(1,2)*Z(2)+WORK(1,3)*Z(3)+WORK(1,4)*Z(4)
-              Mat(P(2),I)=WORK(2,1)*Z(1)+WORK(2,2)*Z(2)+WORK(2,3)*Z(3)+WORK(2,4)*Z(4)
-              Mat(P(3),I)=WORK(3,1)*Z(1)+WORK(3,2)*Z(2)+WORK(3,3)*Z(3)+WORK(3,4)*Z(4)
-              Mat(P(4),I)=WORK(4,1)*Z(1)+WORK(4,2)*Z(2)+WORK(4,3)*Z(3)+WORK(4,4)*Z(4)
+              Mat(P(1),I)=WS(1,1)*Z(1)+WS(1,2)*Z(2)+WS(1,3)*Z(3)+WS(1,4)*Z(4)
+              Mat(P(2),I)=WS(2,1)*Z(1)+WS(2,2)*Z(2)+WS(2,3)*Z(3)+WS(2,4)*Z(4)
+              Mat(P(3),I)=WS(3,1)*Z(1)+WS(3,2)*Z(2)+WS(3,3)*Z(3)+WS(3,4)*Z(4)
+              Mat(P(4),I)=WS(4,1)*Z(1)+WS(4,2)*Z(2)+WS(4,3)*Z(3)+WS(4,4)*Z(4)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (5)
             ! perform inplace matmult
             DO I=1,M2
@@ -236,13 +234,12 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(3)=Mat(P(3),I)
               Z(4)=Mat(P(4),I)
               Z(5)=Mat(P(5),I)
-              Mat(P(1),I)=WORK(1,1)*Z(1)+WORK(1,2)*Z(2)+WORK(1,3)*Z(3)+WORK(1,4)*Z(4)+WORK(1,5)*Z(5)
-              Mat(P(2),I)=WORK(2,1)*Z(1)+WORK(2,2)*Z(2)+WORK(2,3)*Z(3)+WORK(2,4)*Z(4)+WORK(2,5)*Z(5)
-              Mat(P(3),I)=WORK(3,1)*Z(1)+WORK(3,2)*Z(2)+WORK(3,3)*Z(3)+WORK(3,4)*Z(4)+WORK(3,5)*Z(5)
-              Mat(P(4),I)=WORK(4,1)*Z(1)+WORK(4,2)*Z(2)+WORK(4,3)*Z(3)+WORK(4,4)*Z(4)+WORK(4,5)*Z(5)
-              Mat(P(5),I)=WORK(5,1)*Z(1)+WORK(5,2)*Z(2)+WORK(5,3)*Z(3)+WORK(5,4)*Z(4)+WORK(5,5)*Z(5)
+              Mat(P(1),I)=WS(1,1)*Z(1)+WS(1,2)*Z(2)+WS(1,3)*Z(3)+WS(1,4)*Z(4)+WS(1,5)*Z(5)
+              Mat(P(2),I)=WS(2,1)*Z(1)+WS(2,2)*Z(2)+WS(2,3)*Z(3)+WS(2,4)*Z(4)+WS(2,5)*Z(5)
+              Mat(P(3),I)=WS(3,1)*Z(1)+WS(3,2)*Z(2)+WS(3,3)*Z(3)+WS(3,4)*Z(4)+WS(3,5)*Z(5)
+              Mat(P(4),I)=WS(4,1)*Z(1)+WS(4,2)*Z(2)+WS(4,3)*Z(3)+WS(4,4)*Z(4)+WS(4,5)*Z(5)
+              Mat(P(5),I)=WS(5,1)*Z(1)+WS(5,2)*Z(2)+WS(5,3)*Z(3)+WS(5,4)*Z(4)+WS(5,5)*Z(5)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (6)
             ! perform inplace matmult
             DO I=1,M2
@@ -252,20 +249,19 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(4)=Mat(P(4),I)
               Z(5)=Mat(P(5),I)
               Z(6)=Mat(P(6),I)
-              Mat(P(1),I)=WORK(1,1)*Z(1)+WORK(1,2)*Z(2)+WORK(1,3)*Z(3)&
-                &+WORK(1,4)*Z(4)+WORK(1,5)*Z(5)+WORK(1,6)*Z(6)
-              Mat(P(2),I)=WORK(2,1)*Z(1)+WORK(2,2)*Z(2)+WORK(2,3)*Z(3)&
-                &+WORK(2,4)*Z(4)+WORK(2,5)*Z(5)+WORK(2,6)*Z(6)
-              Mat(P(3),I)=WORK(3,1)*Z(1)+WORK(3,2)*Z(2)+WORK(3,3)*Z(3)&
-                &+WORK(3,4)*Z(4)+WORK(3,5)*Z(5)+WORK(3,6)*Z(6)
-              Mat(P(4),I)=WORK(4,1)*Z(1)+WORK(4,2)*Z(2)+WORK(4,3)*Z(3)&
-              &+WORK(4,4)*Z(4)+WORK(4,5)*Z(5)+WORK(4,6)*Z(6)
-              Mat(P(5),I)=WORK(5,1)*Z(1)+WORK(5,2)*Z(2)+WORK(5,3)*Z(3)&
-                &+WORK(5,4)*Z(4)+WORK(5,5)*Z(5)+WORK(5,6)*Z(6)
-              Mat(P(6),I)=WORK(6,1)*Z(1)+WORK(6,2)*Z(2)+WORK(6,3)*Z(3)&
-                &+WORK(6,4)*Z(4)+WORK(6,5)*Z(5)+WORK(6,6)*Z(6)
+              Mat(P(1),I)=WS(1,1)*Z(1)+WS(1,2)*Z(2)+WS(1,3)*Z(3)&
+                &+WS(1,4)*Z(4)+WS(1,5)*Z(5)+WS(1,6)*Z(6)
+              Mat(P(2),I)=WS(2,1)*Z(1)+WS(2,2)*Z(2)+WS(2,3)*Z(3)&
+                &+WS(2,4)*Z(4)+WS(2,5)*Z(5)+WS(2,6)*Z(6)
+              Mat(P(3),I)=WS(3,1)*Z(1)+WS(3,2)*Z(2)+WS(3,3)*Z(3)&
+                &+WS(3,4)*Z(4)+WS(3,5)*Z(5)+WS(3,6)*Z(6)
+              Mat(P(4),I)=WS(4,1)*Z(1)+WS(4,2)*Z(2)+WS(4,3)*Z(3)&
+              &+WS(4,4)*Z(4)+WS(4,5)*Z(5)+WS(4,6)*Z(6)
+              Mat(P(5),I)=WS(5,1)*Z(1)+WS(5,2)*Z(2)+WS(5,3)*Z(3)&
+                &+WS(5,4)*Z(4)+WS(5,5)*Z(5)+WS(5,6)*Z(6)
+              Mat(P(6),I)=WS(6,1)*Z(1)+WS(6,2)*Z(2)+WS(6,3)*Z(3)&
+                &+WS(6,4)*Z(4)+WS(6,5)*Z(5)+WS(6,6)*Z(6)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (7)
             ! perform inplace matmult
             DO I=1,M2
@@ -276,22 +272,21 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(5)=Mat(P(5),I)
               Z(6)=Mat(P(6),I)
               Z(7)=Mat(P(7),I)
-              Mat(P(1),I)=WORK(1,1)*Z(1)+WORK(1,2)*Z(2)+WORK(1,3)*Z(3)&
-                &+WORK(1,4)*Z(4)+WORK(1,5)*Z(5)+WORK(1,6)*Z(6)+WORK(1,7)*Z(7)
-              Mat(P(2),I)=WORK(2,1)*Z(1)+WORK(2,2)*Z(2)+WORK(2,3)*Z(3)&
-                &+WORK(2,4)*Z(4)+WORK(2,5)*Z(5)+WORK(2,6)*Z(6)+WORK(2,7)*Z(7)
-              Mat(P(3),I)=WORK(3,1)*Z(1)+WORK(3,2)*Z(2)+WORK(3,3)*Z(3)&
-                &+WORK(3,4)*Z(4)+WORK(3,5)*Z(5)+WORK(3,6)*Z(6)+WORK(3,7)*Z(7)
-              Mat(P(4),I)=WORK(4,1)*Z(1)+WORK(4,2)*Z(2)+WORK(4,3)*Z(3)&
-                &+WORK(4,4)*Z(4)+WORK(4,5)*Z(5)+WORK(4,6)*Z(6)+WORK(4,7)*Z(7)
-              Mat(P(5),I)=WORK(5,1)*Z(1)+WORK(5,2)*Z(2)+WORK(5,3)*Z(3)&
-                &+WORK(5,4)*Z(4)+WORK(5,5)*Z(5)+WORK(5,6)*Z(6)+WORK(5,7)*Z(7)
-              Mat(P(6),I)=WORK(6,1)*Z(1)+WORK(6,2)*Z(2)+WORK(6,3)*Z(3)&
-                &+WORK(6,4)*Z(4)+WORK(6,5)*Z(5)+WORK(6,6)*Z(6)+WORK(6,7)*Z(7)
-              Mat(P(7),I)=WORK(7,1)*Z(1)+WORK(7,2)*Z(2)+WORK(7,3)*Z(3)&
-                &+WORK(7,4)*Z(4)+WORK(7,5)*Z(5)+WORK(7,6)*Z(6)+WORK(7,7)*Z(7)
+              Mat(P(1),I)=WS(1,1)*Z(1)+WS(1,2)*Z(2)+WS(1,3)*Z(3)&
+                &+WS(1,4)*Z(4)+WS(1,5)*Z(5)+WS(1,6)*Z(6)+WS(1,7)*Z(7)
+              Mat(P(2),I)=WS(2,1)*Z(1)+WS(2,2)*Z(2)+WS(2,3)*Z(3)&
+                &+WS(2,4)*Z(4)+WS(2,5)*Z(5)+WS(2,6)*Z(6)+WS(2,7)*Z(7)
+              Mat(P(3),I)=WS(3,1)*Z(1)+WS(3,2)*Z(2)+WS(3,3)*Z(3)&
+                &+WS(3,4)*Z(4)+WS(3,5)*Z(5)+WS(3,6)*Z(6)+WS(3,7)*Z(7)
+              Mat(P(4),I)=WS(4,1)*Z(1)+WS(4,2)*Z(2)+WS(4,3)*Z(3)&
+                &+WS(4,4)*Z(4)+WS(4,5)*Z(5)+WS(4,6)*Z(6)+WS(4,7)*Z(7)
+              Mat(P(5),I)=WS(5,1)*Z(1)+WS(5,2)*Z(2)+WS(5,3)*Z(3)&
+                &+WS(5,4)*Z(4)+WS(5,5)*Z(5)+WS(5,6)*Z(6)+WS(5,7)*Z(7)
+              Mat(P(6),I)=WS(6,1)*Z(1)+WS(6,2)*Z(2)+WS(6,3)*Z(3)&
+                &+WS(6,4)*Z(4)+WS(6,5)*Z(5)+WS(6,6)*Z(6)+WS(6,7)*Z(7)
+              Mat(P(7),I)=WS(7,1)*Z(1)+WS(7,2)*Z(2)+WS(7,3)*Z(3)&
+                &+WS(7,4)*Z(4)+WS(7,5)*Z(5)+WS(7,6)*Z(6)+WS(7,7)*Z(7)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (8)
             ! perform inplace matmult
             DO I=1,M2
@@ -303,24 +298,23 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(6)=Mat(P(6),I)
               Z(7)=Mat(P(7),I)
               Z(8)=Mat(P(8),I)
-              Mat(P(1),I)=WORK(1,1)*Z(1)+WORK(1,2)*Z(2)+WORK(1,3)*Z(3)+WORK(1,4)*Z(4)&
-                &+WORK(1,5)*Z(5)+WORK(1,6)*Z(6)+WORK(1,7)*Z(7)+WORK(1,8)*Z(8)
-              Mat(P(2),I)=WORK(2,1)*Z(1)+WORK(2,2)*Z(2)+WORK(2,3)*Z(3)+WORK(2,4)*Z(4)&
-                &+WORK(2,5)*Z(5)+WORK(2,6)*Z(6)+WORK(2,7)*Z(7)+WORK(2,8)*Z(8)
-              Mat(P(3),I)=WORK(3,1)*Z(1)+WORK(3,2)*Z(2)+WORK(3,3)*Z(3)+WORK(3,4)*Z(4)&
-                &+WORK(3,5)*Z(5)+WORK(3,6)*Z(6)+WORK(3,7)*Z(7)+WORK(3,8)*Z(8)
-              Mat(P(4),I)=WORK(4,1)*Z(1)+WORK(4,2)*Z(2)+WORK(4,3)*Z(3)+WORK(4,4)*Z(4)&
-                &+WORK(4,5)*Z(5)+WORK(4,6)*Z(6)+WORK(4,7)*Z(7)+WORK(4,8)*Z(8)
-              Mat(P(5),I)=WORK(5,1)*Z(1)+WORK(5,2)*Z(2)+WORK(5,3)*Z(3)+WORK(5,4)*Z(4)&
-                &+WORK(5,5)*Z(5)+WORK(5,6)*Z(6)+WORK(5,7)*Z(7)+WORK(5,8)*Z(8)
-              Mat(P(6),I)=WORK(6,1)*Z(1)+WORK(6,2)*Z(2)+WORK(6,3)*Z(3)+WORK(6,4)*Z(4)&
-                &+WORK(6,5)*Z(5)+WORK(6,6)*Z(6)+WORK(6,7)*Z(7)+WORK(6,8)*Z(8)
-              Mat(P(7),I)=WORK(7,1)*Z(1)+WORK(7,2)*Z(2)+WORK(7,3)*Z(3)+WORK(7,4)*Z(4)&
-                &+WORK(7,5)*Z(5)+WORK(7,6)*Z(6)+WORK(7,7)*Z(7)+WORK(7,8)*Z(8)
-              Mat(P(8),I)=WORK(8,1)*Z(1)+WORK(8,2)*Z(2)+WORK(8,3)*Z(3)+WORK(8,4)*Z(4)&
-                &+WORK(8,5)*Z(5)+WORK(8,6)*Z(6)+WORK(8,7)*Z(7)+WORK(8,8)*Z(8)
+              Mat(P(1),I)=WS(1,1)*Z(1)+WS(1,2)*Z(2)+WS(1,3)*Z(3)+WS(1,4)*Z(4)&
+                &+WS(1,5)*Z(5)+WS(1,6)*Z(6)+WS(1,7)*Z(7)+WS(1,8)*Z(8)
+              Mat(P(2),I)=WS(2,1)*Z(1)+WS(2,2)*Z(2)+WS(2,3)*Z(3)+WS(2,4)*Z(4)&
+                &+WS(2,5)*Z(5)+WS(2,6)*Z(6)+WS(2,7)*Z(7)+WS(2,8)*Z(8)
+              Mat(P(3),I)=WS(3,1)*Z(1)+WS(3,2)*Z(2)+WS(3,3)*Z(3)+WS(3,4)*Z(4)&
+                &+WS(3,5)*Z(5)+WS(3,6)*Z(6)+WS(3,7)*Z(7)+WS(3,8)*Z(8)
+              Mat(P(4),I)=WS(4,1)*Z(1)+WS(4,2)*Z(2)+WS(4,3)*Z(3)+WS(4,4)*Z(4)&
+                &+WS(4,5)*Z(5)+WS(4,6)*Z(6)+WS(4,7)*Z(7)+WS(4,8)*Z(8)
+              Mat(P(5),I)=WS(5,1)*Z(1)+WS(5,2)*Z(2)+WS(5,3)*Z(3)+WS(5,4)*Z(4)&
+                &+WS(5,5)*Z(5)+WS(5,6)*Z(6)+WS(5,7)*Z(7)+WS(5,8)*Z(8)
+              Mat(P(6),I)=WS(6,1)*Z(1)+WS(6,2)*Z(2)+WS(6,3)*Z(3)+WS(6,4)*Z(4)&
+                &+WS(6,5)*Z(5)+WS(6,6)*Z(6)+WS(6,7)*Z(7)+WS(6,8)*Z(8)
+              Mat(P(7),I)=WS(7,1)*Z(1)+WS(7,2)*Z(2)+WS(7,3)*Z(3)+WS(7,4)*Z(4)&
+                &+WS(7,5)*Z(5)+WS(7,6)*Z(6)+WS(7,7)*Z(7)+WS(7,8)*Z(8)
+              Mat(P(8),I)=WS(8,1)*Z(1)+WS(8,2)*Z(2)+WS(8,3)*Z(3)+WS(8,4)*Z(4)&
+                &+WS(8,5)*Z(5)+WS(8,6)*Z(6)+WS(8,7)*Z(7)+WS(8,8)*Z(8)
             ENDDO
-            DEALLOCATE(WORK)
           CASE DEFAULT
             ! allocate memory and copy blocks of Mat to work
             ALLOCATE(WORK(N,M2))
@@ -363,21 +357,19 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
             DO I=1,M1
               Z(1)=Mat(I,P(1))
               Z(2)=Mat(I,P(2))
-              Mat(I,P(1))=WORK(1,1)*Z(1)+WORK(2,1)*Z(2)
-              Mat(I,P(2))=WORK(1,2)*Z(1)+WORK(2,2)*Z(2)
+              Mat(I,P(1))=WS(1,1)*Z(1)+WS(2,1)*Z(2)
+              Mat(I,P(2))=WS(1,2)*Z(1)+WS(2,2)*Z(2)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (3)
             ! perform inplace matmult
             DO I=1,M1
               Z(1)=Mat(I,P(1))
               Z(2)=Mat(I,P(2))
               Z(3)=Mat(I,P(3))
-              Mat(I,P(1))=WORK(1,1)*Z(1)+WORK(2,1)*Z(2)+WORK(3,1)*Z(3)
-              Mat(I,P(2))=WORK(1,2)*Z(1)+WORK(2,2)*Z(2)+WORK(3,2)*Z(3)
-              Mat(I,P(3))=WORK(1,3)*Z(1)+WORK(2,3)*Z(2)+WORK(3,3)*Z(3)
+              Mat(I,P(1))=WS(1,1)*Z(1)+WS(2,1)*Z(2)+WS(3,1)*Z(3)
+              Mat(I,P(2))=WS(1,2)*Z(1)+WS(2,2)*Z(2)+WS(3,2)*Z(3)
+              Mat(I,P(3))=WS(1,3)*Z(1)+WS(2,3)*Z(2)+WS(3,3)*Z(3)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (4)
             ! perform inplace matmult
             DO I=1,M1
@@ -385,12 +377,11 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(2)=Mat(I,P(2))
               Z(3)=Mat(I,P(3))
               Z(4)=Mat(I,P(4))
-              Mat(I,P(1))=WORK(1,1)*Z(1)+WORK(2,1)*Z(2)+WORK(3,1)*Z(3)+WORK(4,1)*Z(4)
-              Mat(I,P(2))=WORK(1,2)*Z(1)+WORK(2,2)*Z(2)+WORK(3,2)*Z(3)+WORK(4,2)*Z(4)
-              Mat(I,P(3))=WORK(1,3)*Z(1)+WORK(2,3)*Z(2)+WORK(3,3)*Z(3)+WORK(4,3)*Z(4)
-              Mat(I,P(4))=WORK(1,4)*Z(1)+WORK(2,4)*Z(2)+WORK(3,4)*Z(3)+WORK(4,4)*Z(4)
+              Mat(I,P(1))=WS(1,1)*Z(1)+WS(2,1)*Z(2)+WS(3,1)*Z(3)+WS(4,1)*Z(4)
+              Mat(I,P(2))=WS(1,2)*Z(1)+WS(2,2)*Z(2)+WS(3,2)*Z(3)+WS(4,2)*Z(4)
+              Mat(I,P(3))=WS(1,3)*Z(1)+WS(2,3)*Z(2)+WS(3,3)*Z(3)+WS(4,3)*Z(4)
+              Mat(I,P(4))=WS(1,4)*Z(1)+WS(2,4)*Z(2)+WS(3,4)*Z(3)+WS(4,4)*Z(4)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (5)
             ! perform inplace matmult
             DO I=1,M1
@@ -399,13 +390,12 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(3)=Mat(I,P(3))
               Z(4)=Mat(I,P(4))
               Z(5)=Mat(I,P(5))
-              Mat(I,P(1))=WORK(1,1)*Z(1)+WORK(2,1)*Z(2)+WORK(3,1)*Z(3)+WORK(4,1)*Z(4)+WORK(5,1)*Z(5)
-              Mat(I,P(2))=WORK(1,2)*Z(1)+WORK(2,2)*Z(2)+WORK(3,2)*Z(3)+WORK(4,2)*Z(4)+WORK(5,2)*Z(5)
-              Mat(I,P(3))=WORK(1,3)*Z(1)+WORK(2,3)*Z(2)+WORK(3,3)*Z(3)+WORK(4,3)*Z(4)+WORK(5,3)*Z(5)
-              Mat(I,P(4))=WORK(1,4)*Z(1)+WORK(2,4)*Z(2)+WORK(3,4)*Z(3)+WORK(4,4)*Z(4)+WORK(5,4)*Z(5)
-              Mat(I,P(5))=WORK(1,5)*Z(1)+WORK(2,5)*Z(2)+WORK(3,5)*Z(3)+WORK(4,5)*Z(4)+WORK(5,5)*Z(5)
+              Mat(I,P(1))=WS(1,1)*Z(1)+WS(2,1)*Z(2)+WS(3,1)*Z(3)+WS(4,1)*Z(4)+WS(5,1)*Z(5)
+              Mat(I,P(2))=WS(1,2)*Z(1)+WS(2,2)*Z(2)+WS(3,2)*Z(3)+WS(4,2)*Z(4)+WS(5,2)*Z(5)
+              Mat(I,P(3))=WS(1,3)*Z(1)+WS(2,3)*Z(2)+WS(3,3)*Z(3)+WS(4,3)*Z(4)+WS(5,3)*Z(5)
+              Mat(I,P(4))=WS(1,4)*Z(1)+WS(2,4)*Z(2)+WS(3,4)*Z(3)+WS(4,4)*Z(4)+WS(5,4)*Z(5)
+              Mat(I,P(5))=WS(1,5)*Z(1)+WS(2,5)*Z(2)+WS(3,5)*Z(3)+WS(4,5)*Z(4)+WS(5,5)*Z(5)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (6)
             ! perform inplace matmult
             DO I=1,M1
@@ -415,20 +405,19 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(4)=Mat(I,P(4))
               Z(5)=Mat(I,P(5))
               Z(6)=Mat(I,P(6))
-              Mat(I,P(1))=WORK(1,1)*Z(1)+WORK(2,1)*Z(2)+WORK(3,1)*Z(3)&
-                &+WORK(4,1)*Z(4)+WORK(5,1)*Z(5)+WORK(6,1)*Z(6)
-              Mat(I,P(2))=WORK(1,2)*Z(1)+WORK(2,2)*Z(2)+WORK(3,2)*Z(3)&
-                &+WORK(4,2)*Z(4)+WORK(5,2)*Z(5)+WORK(6,2)*Z(6)
-              Mat(I,P(3))=WORK(1,3)*Z(1)+WORK(2,3)*Z(2)+WORK(3,3)*Z(3)&
-                &+WORK(4,3)*Z(4)+WORK(5,3)*Z(5)+WORK(6,3)*Z(6)
-              Mat(I,P(4))=WORK(1,4)*Z(1)+WORK(2,4)*Z(2)+WORK(3,4)*Z(3)&
-                &+WORK(4,4)*Z(4)+WORK(5,4)*Z(5)+WORK(6,4)*Z(6)
-              Mat(I,P(5))=WORK(1,5)*Z(1)+WORK(2,5)*Z(2)+WORK(3,5)*Z(3)&
-                &+WORK(4,5)*Z(4)+WORK(5,5)*Z(5)+WORK(6,5)*Z(6)
-              Mat(I,P(6))=WORK(1,6)*Z(1)+WORK(2,6)*Z(2)+WORK(3,6)*Z(3)&
-                &+WORK(4,6)*Z(4)+WORK(5,6)*Z(5)+WORK(6,6)*Z(6)
+              Mat(I,P(1))=WS(1,1)*Z(1)+WS(2,1)*Z(2)+WS(3,1)*Z(3)&
+                &+WS(4,1)*Z(4)+WS(5,1)*Z(5)+WS(6,1)*Z(6)
+              Mat(I,P(2))=WS(1,2)*Z(1)+WS(2,2)*Z(2)+WS(3,2)*Z(3)&
+                &+WS(4,2)*Z(4)+WS(5,2)*Z(5)+WS(6,2)*Z(6)
+              Mat(I,P(3))=WS(1,3)*Z(1)+WS(2,3)*Z(2)+WS(3,3)*Z(3)&
+                &+WS(4,3)*Z(4)+WS(5,3)*Z(5)+WS(6,3)*Z(6)
+              Mat(I,P(4))=WS(1,4)*Z(1)+WS(2,4)*Z(2)+WS(3,4)*Z(3)&
+                &+WS(4,4)*Z(4)+WS(5,4)*Z(5)+WS(6,4)*Z(6)
+              Mat(I,P(5))=WS(1,5)*Z(1)+WS(2,5)*Z(2)+WS(3,5)*Z(3)&
+                &+WS(4,5)*Z(4)+WS(5,5)*Z(5)+WS(6,5)*Z(6)
+              Mat(I,P(6))=WS(1,6)*Z(1)+WS(2,6)*Z(2)+WS(3,6)*Z(3)&
+                &+WS(4,6)*Z(4)+WS(5,6)*Z(5)+WS(6,6)*Z(6)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (7)
             ! perform inplace matmult
             DO I=1,M1
@@ -439,22 +428,21 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(5)=Mat(I,P(5))
               Z(6)=Mat(I,P(6))
               Z(7)=Mat(I,P(7))
-              Mat(I,P(1))=WORK(1,1)*Z(1)+WORK(2,1)*Z(2)+WORK(3,1)*Z(3)&
-                &+WORK(4,1)*Z(4)+WORK(5,1)*Z(5)+WORK(6,1)*Z(6)+WORK(7,1)*Z(7)
-              Mat(I,P(2))=WORK(1,2)*Z(1)+WORK(2,2)*Z(2)+WORK(3,2)*Z(3)&
-                &+WORK(4,2)*Z(4)+WORK(5,2)*Z(5)+WORK(6,2)*Z(6)+WORK(7,2)*Z(7)
-              Mat(I,P(3))=WORK(1,3)*Z(1)+WORK(2,3)*Z(2)+WORK(3,3)*Z(3)&
-                &+WORK(4,3)*Z(4)+WORK(5,3)*Z(5)+WORK(6,3)*Z(6)+WORK(7,3)*Z(7)
-              Mat(I,P(4))=WORK(1,4)*Z(1)+WORK(2,4)*Z(2)+WORK(3,4)*Z(3)&
-                &+WORK(4,4)*Z(4)+WORK(5,4)*Z(5)+WORK(6,4)*Z(6)+WORK(7,4)*Z(7)
-              Mat(I,P(5))=WORK(1,5)*Z(1)+WORK(2,5)*Z(2)+WORK(3,5)*Z(3)&
-                &+WORK(4,5)*Z(4)+WORK(5,5)*Z(5)+WORK(6,5)*Z(6)+WORK(7,5)*Z(7)
-              Mat(I,P(6))=WORK(1,6)*Z(1)+WORK(2,6)*Z(2)+WORK(3,6)*Z(3)&
-                &+WORK(4,6)*Z(4)+WORK(5,6)*Z(5)+WORK(6,6)*Z(6)+WORK(7,6)*Z(7)
-              Mat(I,P(7))=WORK(1,7)*Z(1)+WORK(2,7)*Z(2)+WORK(3,7)*Z(3)&
-                &+WORK(4,7)*Z(4)+WORK(5,7)*Z(5)+WORK(6,7)*Z(6)+WORK(7,7)*Z(7)
+              Mat(I,P(1))=WS(1,1)*Z(1)+WS(2,1)*Z(2)+WS(3,1)*Z(3)&
+                &+WS(4,1)*Z(4)+WS(5,1)*Z(5)+WS(6,1)*Z(6)+WS(7,1)*Z(7)
+              Mat(I,P(2))=WS(1,2)*Z(1)+WS(2,2)*Z(2)+WS(3,2)*Z(3)&
+                &+WS(4,2)*Z(4)+WS(5,2)*Z(5)+WS(6,2)*Z(6)+WS(7,2)*Z(7)
+              Mat(I,P(3))=WS(1,3)*Z(1)+WS(2,3)*Z(2)+WS(3,3)*Z(3)&
+                &+WS(4,3)*Z(4)+WS(5,3)*Z(5)+WS(6,3)*Z(6)+WS(7,3)*Z(7)
+              Mat(I,P(4))=WS(1,4)*Z(1)+WS(2,4)*Z(2)+WS(3,4)*Z(3)&
+                &+WS(4,4)*Z(4)+WS(5,4)*Z(5)+WS(6,4)*Z(6)+WS(7,4)*Z(7)
+              Mat(I,P(5))=WS(1,5)*Z(1)+WS(2,5)*Z(2)+WS(3,5)*Z(3)&
+                &+WS(4,5)*Z(4)+WS(5,5)*Z(5)+WS(6,5)*Z(6)+WS(7,5)*Z(7)
+              Mat(I,P(6))=WS(1,6)*Z(1)+WS(2,6)*Z(2)+WS(3,6)*Z(3)&
+                &+WS(4,6)*Z(4)+WS(5,6)*Z(5)+WS(6,6)*Z(6)+WS(7,6)*Z(7)
+              Mat(I,P(7))=WS(1,7)*Z(1)+WS(2,7)*Z(2)+WS(3,7)*Z(3)&
+                &+WS(4,7)*Z(4)+WS(5,7)*Z(5)+WS(6,7)*Z(6)+WS(7,7)*Z(7)
             ENDDO
-            DEALLOCATE(WORK)
           CASE (8)
             ! perform inplace matmult
             DO I=1,M1
@@ -466,24 +454,23 @@ subroutine ZSLGEMM(side, op, N, M1, M2, A, P, Mat)
               Z(6)=Mat(I,P(6))
               Z(7)=Mat(I,P(7))
               Z(8)=Mat(I,P(8))
-              Mat(I,P(1))=WORK(1,1)*Z(1)+WORK(2,1)*Z(2)+WORK(3,1)*Z(3)+WORK(4,1)*Z(4)&
-                &+WORK(5,1)*Z(5)+WORK(6,1)*Z(6)+WORK(7,1)*Z(7)+WORK(8,1)*Z(8)
-              Mat(I,P(2))=WORK(1,2)*Z(1)+WORK(2,2)*Z(2)+WORK(3,2)*Z(3)+WORK(4,2)*Z(4)&
-                &+WORK(5,2)*Z(5)+WORK(6,2)*Z(6)+WORK(7,2)*Z(7)+WORK(8,2)*Z(8)
-              Mat(I,P(3))=WORK(1,3)*Z(1)+WORK(2,3)*Z(2)+WORK(3,3)*Z(3)+WORK(4,3)*Z(4)&
-                &+WORK(5,3)*Z(5)+WORK(6,3)*Z(6)+WORK(7,3)*Z(7)+WORK(8,3)*Z(8)
-              Mat(I,P(4))=WORK(1,4)*Z(1)+WORK(2,4)*Z(2)+WORK(3,4)*Z(3)+WORK(4,4)*Z(4)&
-                &+WORK(5,4)*Z(5)+WORK(6,4)*Z(6)+WORK(7,4)*Z(7)+WORK(8,4)*Z(8)
-              Mat(I,P(5))=WORK(1,5)*Z(1)+WORK(2,5)*Z(2)+WORK(3,5)*Z(3)+WORK(4,5)*Z(4)&
-                &+WORK(5,5)*Z(5)+WORK(6,5)*Z(6)+WORK(7,5)*Z(7)+WORK(8,5)*Z(8)
-              Mat(I,P(6))=WORK(1,6)*Z(1)+WORK(2,6)*Z(2)+WORK(3,6)*Z(3)+WORK(4,6)*Z(4)&
-                &+WORK(5,6)*Z(5)+WORK(6,6)*Z(6)+WORK(7,6)*Z(7)+WORK(8,6)*Z(8)
-              Mat(I,P(7))=WORK(1,7)*Z(1)+WORK(2,7)*Z(2)+WORK(3,7)*Z(3)+WORK(4,7)*Z(4)&
-                &+WORK(5,7)*Z(5)+WORK(6,7)*Z(6)+WORK(7,7)*Z(7)+WORK(8,7)*Z(8)
-              Mat(I,P(8))=WORK(1,8)*Z(1)+WORK(2,8)*Z(2)+WORK(3,8)*Z(3)+WORK(4,8)*Z(4)&
-                &+WORK(5,8)*Z(5)+WORK(6,8)*Z(6)+WORK(7,8)*Z(7)+WORK(8,8)*Z(8)
+              Mat(I,P(1))=WS(1,1)*Z(1)+WS(2,1)*Z(2)+WS(3,1)*Z(3)+WS(4,1)*Z(4)&
+                &+WS(5,1)*Z(5)+WS(6,1)*Z(6)+WS(7,1)*Z(7)+WS(8,1)*Z(8)
+              Mat(I,P(2))=WS(1,2)*Z(1)+WS(2,2)*Z(2)+WS(3,2)*Z(3)+WS(4,2)*Z(4)&
+                &+WS(5,2)*Z(5)+WS(6,2)*Z(6)+WS(7,2)*Z(7)+WS(8,2)*Z(8)
+              Mat(I,P(3))=WS(1,3)*Z(1)+WS(2,3)*Z(2)+WS(3,3)*Z(3)+WS(4,3)*Z(4)&
+                &+WS(5,3)*Z(5)+WS(6,3)*Z(6)+WS(7,3)*Z(7)+WS(8,3)*Z(8)
+              Mat(I,P(4))=WS(1,4)*Z(1)+WS(2,4)*Z(2)+WS(3,4)*Z(3)+WS(4,4)*Z(4)&
+                &+WS(5,4)*Z(5)+WS(6,4)*Z(6)+WS(7,4)*Z(7)+WS(8,4)*Z(8)
+              Mat(I,P(5))=WS(1,5)*Z(1)+WS(2,5)*Z(2)+WS(3,5)*Z(3)+WS(4,5)*Z(4)&
+                &+WS(5,5)*Z(5)+WS(6,5)*Z(6)+WS(7,5)*Z(7)+WS(8,5)*Z(8)
+              Mat(I,P(6))=WS(1,6)*Z(1)+WS(2,6)*Z(2)+WS(3,6)*Z(3)+WS(4,6)*Z(4)&
+                &+WS(5,6)*Z(5)+WS(6,6)*Z(6)+WS(7,6)*Z(7)+WS(8,6)*Z(8)
+              Mat(I,P(7))=WS(1,7)*Z(1)+WS(2,7)*Z(2)+WS(3,7)*Z(3)+WS(4,7)*Z(4)&
+                &+WS(5,7)*Z(5)+WS(6,7)*Z(6)+WS(7,7)*Z(7)+WS(8,7)*Z(8)
+              Mat(I,P(8))=WS(1,8)*Z(1)+WS(2,8)*Z(2)+WS(3,8)*Z(3)+WS(4,8)*Z(4)&
+                &+WS(5,8)*Z(5)+WS(6,8)*Z(6)+WS(7,8)*Z(7)+WS(8,8)*Z(8)
             ENDDO
-            DEALLOCATE(WORK)
           CASE DEFAULT
             ! allocate memory and copy blocks of Mat to work
             ALLOCATE(WORK(M1,N))
