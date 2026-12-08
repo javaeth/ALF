@@ -120,6 +120,9 @@
       !> Ising action in imaginary time: DW_Ising_tau(x) = exp(-2 J x), x = product of the two spins on a link
       Real (Kind=Kind(0.d0)) :: DW_Ising_tau(-1:1)
 
+      !> Copy of the theta fields at the previous call of Obser (Theta_flips observable)
+      Real (Kind=Kind(0.d0)), allocatable :: Theta_saved(:)
+
     contains
 
       module Subroutine Ham_Alloc_Z2_Gauge_Tri
@@ -505,6 +508,22 @@
 
 !--------------------------------------------------------------------
 !> @brief
+!> Estimator of X_b on time slice nt: DW( s_eff_b(nt) * s_b(nt+1) ).
+!> In projective runs the link above the last slice does not exist; the link below is used instead
+!> (never needed inside the measurement window).
+!--------------------------------------------------------------------
+        Real (Kind=Kind(0.d0)) function x_est(nb, nt)
+          Implicit none
+          Integer, Intent(IN) :: nb, nt
+          If ( Projector .and. nt >= Ltrot ) then
+             x_est = DW_Ising_tau( link_prod(nb, Ltrot-1) )
+          else
+             x_est = DW_Ising_tau( link_prod(nb, nt) )
+          endif
+        end function x_est
+
+!--------------------------------------------------------------------
+!> @brief
 !> Single spin flip S0 ratio: exp(-S0(new))/exp(-S0(old)) for flipping field n on slice nt.
 !--------------------------------------------------------------------
         Real (Kind=Kind(0.d0)) function S0(n,nt,Hs_new)
@@ -561,6 +580,38 @@
           Implicit none
           !>  Ltau=1 if time displaced correlations are considered.
           Integer, Intent(In) :: Ltau
+          Integer    ::  i, N
+          Character (len=64) ::  Filename
+
+          ! Scalar observables
+          Allocate ( Obs_scal(10) )
+          Do I = 1,Size(Obs_scal,1)
+             select case (I)
+             case (1)
+                N = 1;   Filename = "Kin"
+             case (2)
+                N = 1;   Filename = "X"
+             case (3)
+                N = 1;   Filename = "Energy"
+             case (4)
+                N = 1;   Filename = "Part"
+             case (5)
+                N = 1;   Filename = "Parity"
+             case (6)
+                N = 1;   Filename = "Gauss"
+             case (7)
+                N = 1;   Filename = "Flux"
+             case (8)
+                N = 1;   Filename = "Double"
+             case (9)
+                N = 1;   Filename = "Theta"
+             case (10)
+                N = 1;   Filename = "Theta_flips"
+             case default
+                Write(6,*) ' Error in Alloc_obs '
+             end select
+             Call Obser_Vec_make(Obs_scal(I),N,Filename)
+          enddo
 
         End Subroutine Alloc_obs
 
@@ -579,6 +630,102 @@
           Integer,                   INTENT(IN) :: Ntau
           Real    (Kind=Kind(0.d0)), INTENT(IN) :: Mc_step_weight
 
+          !Local
+          Complex (Kind=Kind(0.d0)), allocatable :: GRC(:,:,:)
+          Complex (Kind=Kind(0.d0)) :: ZP, ZS, Zkin, Zpar, Zgauss, Zpart, Zdouble
+          Real    (Kind=Kind(0.d0)) :: X_sum, X, F_sum, P_up, P_dn, Theta_sum, Flips
+          Integer :: I, J, nf, nb, k
+
+          ZP = PHASE/Real(Phase, kind(0.D0))
+          ZS = Real(Phase, kind(0.D0))/Abs(Real(Phase, kind(0.D0)))
+
+          ZS = ZS*Mc_step_weight
+
+          allocate(GRC(Ndim,Ndim,N_FL))
+
+          Do nf = 1,N_FL
+             Do I = 1,Ndim
+                Do J = 1,Ndim
+                   GRC(I, J, nf) = -GR(J, I, nf)
+                Enddo
+                GRC(I, I, nf) = 1.D0 + GRC(I, I, nf)
+             Enddo
+          Enddo
+          ! GRC(i,j,nf) = < c^{dagger}_{i,nf } c_{j,nf } >
+
+          ! Compute scalar observables.
+          Do I = 1,Size(Obs_scal,1)
+             Obs_scal(I)%N         =  Obs_scal(I)%N + 1
+             Obs_scal(I)%Ave_sign  =  Obs_scal(I)%Ave_sign + Real(ZS,kind(0.d0))
+          Enddo
+
+          ! Kinetic energy and X
+          Zkin  = cmplx(0.d0, 0.d0, kind(0.D0))
+          X_sum = 0.d0
+          Do nb = 1,N_bonds
+             I = Bond_list(nb,1)
+             J = Bond_list(nb,2)
+             Zkin  = Zkin + real(s_eff(nb,Ntau),kind(0.d0)) * ( GRC(I,J,1) + GRC(J,I,1) )
+             X_sum = X_sum + x_est(nb,Ntau)
+          Enddo
+          Zkin = Zkin * Ham_t * dble(N_SUN)
+          Obs_scal(1)%Obs_vec(1) = Obs_scal(1)%Obs_vec(1) + Zkin * ZP*ZS
+          Obs_scal(2)%Obs_vec(1) = Obs_scal(2)%Obs_vec(1) + X_sum/dble(N_bonds) * ZP*ZS
+          Obs_scal(3)%Obs_vec(1) = Obs_scal(3)%Obs_vec(1) + (Zkin - Ham_h*X_sum) * ZP*ZS
+
+          ! Site observables
+          Zpart   = cmplx(0.d0, 0.d0, kind(0.D0))
+          Zpar    = cmplx(0.d0, 0.d0, kind(0.D0))
+          Zgauss  = cmplx(0.d0, 0.d0, kind(0.D0))
+          Zdouble = cmplx(0.d0, 0.d0, kind(0.D0))
+          Do I = 1,Latt%N
+             Zpart = Zpart + GRC(I,I,1)
+             Zpar  = Zpar  + (1.d0 - 2.d0*GRC(I,I,1))**N_SUN
+             X = 1.d0
+             Do k = 1,6
+                X = X * x_est(Star(I,k),Ntau)
+             Enddo
+             Zgauss = Zgauss + (1.d0 - 2.d0*GRC(I,I,1))**N_SUN * X
+             If (N_SUN == 2) Zdouble = Zdouble + GRC(I,I,1)**2
+          Enddo
+          Obs_scal(4)%Obs_vec(1) = Obs_scal(4)%Obs_vec(1) + Zpart  *dble(N_SUN)/dble(Latt%N) * ZP*ZS
+          Obs_scal(5)%Obs_vec(1) = Obs_scal(5)%Obs_vec(1) + Zpar   /dble(Latt%N) * ZP*ZS
+          Obs_scal(6)%Obs_vec(1) = Obs_scal(6)%Obs_vec(1) + Zgauss /dble(Latt%N) * ZP*ZS
+          Obs_scal(8)%Obs_vec(1) = Obs_scal(8)%Obs_vec(1) + Zdouble/dble(Latt%N) * ZP*ZS
+
+          ! Flux through up and down triangles
+          F_sum = 0.d0
+          Do I = 1,Latt%N
+             P_up = 1.d0; P_dn = 1.d0
+             Do k = 1,3
+                P_up = P_up * real(s_eff(Tri_up(I,k),Ntau),kind(0.d0))
+                P_dn = P_dn * real(s_eff(Tri_dn(I,k),Ntau),kind(0.d0))
+             Enddo
+             F_sum = F_sum + P_up + P_dn
+          Enddo
+          Obs_scal(7)%Obs_vec(1) = Obs_scal(7)%Obs_vec(1) + F_sum/dble(2*Latt%N) * ZP*ZS
+
+          ! Theta fields of the Gauss-law projector
+          Theta_sum = 0.d0
+          Flips     = 0.d0
+          If (Constraint) then
+             If (.not. allocated(Theta_saved)) then
+                Allocate(Theta_saved(Latt%N))
+                Do I = 1,Latt%N
+                   Theta_saved(I) = real(nsigma%f(N_bonds+I,Ltrot),kind(0.d0))
+                Enddo
+             endif
+             Do I = 1,Latt%N
+                X = real(nsigma%f(N_bonds+I,Ltrot),kind(0.d0))
+                Theta_sum = Theta_sum + X
+                If ( abs(X - Theta_saved(I)) > 0.5d0 ) Flips = Flips + 1.d0
+                Theta_saved(I) = X
+             Enddo
+          endif
+          Obs_scal(9 )%Obs_vec(1) = Obs_scal(9 )%Obs_vec(1) + Theta_sum/dble(Latt%N) * ZP*ZS
+          Obs_scal(10)%Obs_vec(1) = Obs_scal(10)%Obs_vec(1) + Flips    /dble(Latt%N) * ZP*ZS
+
+          deallocate(GRC)
         end Subroutine Obser
 
 !--------------------------------------------------------------------
