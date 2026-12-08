@@ -124,34 +124,54 @@ module upgrade_mod
 
 
         ! Local ::
-        Type   (Fields)   ::  nsigma_new
+        ! Work space is kept between calls (SAVE) to avoid allocations on every update.
+        Type   (Fields), save ::  nsigma_new
         Complex (Kind=Kind(0.d0)) :: Ratio(N_FL), Ratiotot, Z1
         Integer ::  n,m,nf, nf_eff, i, Op_dim, op_dim_nf
         Complex (Kind=Kind(0.d0)) :: Z, D_Mat, myexp, s1, s2
 
         Real    (Kind=Kind(0.d0)) :: Weight
         Complex (Kind=Kind(0.d0)) :: alpha, beta, g_loc
-        Complex (Kind=Kind(0.d0)), Dimension(:, :), Allocatable :: Mat, Delta
-        Complex (Kind=Kind(0.d0)), Dimension(:, :), Allocatable :: u, v
-        Complex (Kind=Kind(0.d0)), Dimension(:, :), Allocatable :: y_v, xp_v
-        Complex (Kind=Kind(0.d0)), Dimension(:, :), Allocatable :: x_v
-        Complex (Kind=Kind(0.D0)), Dimension(:, :), Allocatable :: Zarr, grarr
-        Complex (Kind=Kind(0.D0)), Dimension(:), Allocatable :: sxv, syu
+        Logical :: is_final
+        Complex (Kind=Kind(0.d0)), Dimension(:, :), Allocatable, save :: Mat, Delta
+        Complex (Kind=Kind(0.d0)), Dimension(:, :), Allocatable, save :: u, v
+        Complex (Kind=Kind(0.d0)), Dimension(:, :), Allocatable, save :: y_v, xp_v
+        Complex (Kind=Kind(0.d0)), Dimension(:, :), Allocatable, save :: x_v
+        Complex (Kind=Kind(0.D0)), Dimension(:, :), Allocatable, save :: Zarr, grarr
+        Complex (Kind=Kind(0.D0)), Dimension(:), Allocatable, save :: sxv, syu
 
         toggle = .false.
         ! if ( abs(OP_V(n_op,1)%g) < 1.D-12 )   return
 
-        Call nsigma_new%make(1,1)
-        
+        If (.not. allocated(nsigma_new%f)) Call nsigma_new%make(1,1)
+
+        If      ( str_to_upper(mode) == "FINAL"        ) Then
+           is_final = .true.
+        elseif  ( str_to_upper(mode) == "INTERMEDIATE" ) Then
+           is_final = .false.
+        else
+           Write(error_unit,*) 'Error in upgrade2'
+           CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
+        endif
+
         op_dim=Op_V(n_op,Calc_FL_map(1))%N_non_zero
         Do nf_eff = 2,N_FL_eff
            nf=Calc_Fl_map(nf_eff)
            if (op_dim<Op_V(n_op,nf)%N_non_zero) op_dim=Op_V(n_op,nf)%N_non_zero
         Enddo
         
+        ! Grow-only work space. The first dimension of the Ndim arrays is always Ndim
+        ! (used as leading dimension below); Mat is used with leading dimension size(Mat,1).
         if (op_dim > 0) then
-           Allocate ( Mat(Op_dim,Op_Dim), Delta(Op_dim,N_FL_eff), u(Ndim,Op_dim), v(Ndim,Op_dim) )
-           Allocate ( y_v(Ndim,Op_dim), xp_v(Ndim,Op_dim), x_v(Ndim,Op_dim) )
+           If (allocated(Mat)) then
+              If (size(Mat,1) < op_dim) &
+                   & deallocate( Mat, Delta, u, v, y_v, xp_v, x_v, Zarr, grarr, sxv, syu )
+           endif
+           If (.not. allocated(Mat)) then
+              Allocate ( Mat(Op_dim,Op_Dim), Delta(Op_dim,N_FL_eff), u(Ndim,Op_dim), v(Ndim,Op_dim) )
+              Allocate ( y_v(Ndim,Op_dim), xp_v(Ndim,Op_dim), x_v(Ndim,Op_dim) )
+              Allocate ( Zarr(Op_dim,Op_dim), grarr(Ndim,Op_dim), sxv(Op_dim), syu(Op_dim) )
+           endif
         endif
 
         ! Compute the ratio
@@ -188,7 +208,7 @@ module upgrade_mod
               Endif
               !  D_mat =  - Mat(2,1)*Mat(1,2)
            else
-              D_mat = Det(Mat,op_dim_nf)
+              D_mat = Det(Mat(1:op_dim_nf,1:op_dim_nf),op_dim_nf)
            endif
            Ratio(nf) =  D_Mat * exp( Z1*Op_V(n_op,nf)%alpha )
         Enddo
@@ -203,25 +223,22 @@ module upgrade_mod
 
         !Write(6,*) Ratiotot
 
-        If      ( str_to_upper(mode) == "FINAL"       ) Then
+        If ( is_final ) Then
            !Write(6,*) "Up_I: ", Ratiotot
            Ratiotot = Ratiotot * Prev_Ratiotot
            !Write(6,*) "Up_f: ", Ratiotot
            Weight = S0_ratio * T0_proposal_ratio * abs(  real(Phase * Ratiotot, kind=Kind(0.d0))/real(Phase,kind=Kind(0.d0)) )
            !Write(6,*) Phase, Prev_Ratiotot, S0_ratio, T0_proposal_ratio, ns_old,ns_new
-        elseif  ( str_to_upper(mode) == "INTERMEDIATE" ) Then
+        else
            Weight = 1.5D0
            !Write(6,*) "Up_I: ", Ratiotot
            Prev_Ratiotot = Prev_Ratiotot*Ratiotot
-        else
-           Write(error_unit,*) 'Error in upgrade2'
-           CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
         endif
 
         toggle = .false.
         if ( Weight > ranf_wrap() )  Then
            toggle = .true.
-           If ( str_to_upper(mode) == "FINAL"  )  Phase = Phase * Ratiotot/sqrt(Ratiotot*conjg(Ratiotot))
+           If ( is_final )  Phase = Phase * Ratiotot/sqrt(Ratiotot*conjg(Ratiotot))
            !Write(6,*) 'Accepted : ', Ratiotot
 
            Do nf_eff = 1,N_FL_eff
@@ -250,7 +267,6 @@ module upgrade_mod
                     call zcopy(Ndim, v(:, n), 1, y_v(:, n), 1)
                     Z = 1.d0 + u( Op_V(n_op,nf)%P(n), n)*v(Op_V(n_op,nf)%P(n),n)
                     alpha = -1.D0
-                    Allocate(syu(n), sxv(n))
                     call zgemv('T', NDim, n-1, alpha, y_v, Ndim, u(1,n), 1, beta , syu, 1)
                     call zgemv('T', NDim, n-1, alpha, x_v, Ndim, v(1,n), 1, beta , sxv, 1)
                     alpha = 1.D0
@@ -261,20 +277,17 @@ module upgrade_mod
                     enddo
                     Z = 1.D0/Z
                     call zscal(Ndim, Z, x_v(1, n), 1)
-                    Deallocate(syu, sxv)
                 enddo
                 IF (size(Op_V(n_op,nf)%P, 1) == 1) THEN
                     CALL ZCOPY(Ndim, gr(1, Op_V(n_op,nf)%P(1), nf), 1, xp_v(1, 1), 1)
                     Z = -x_v(Op_V(n_op,nf)%P(1), 1)
                     CALL ZGERU(Ndim, Ndim, Z, xp_v(1,1), 1, y_v(1, 1), 1, gr(1,1,nf), Ndim)
                 ELSE
-                    Allocate (zarr(op_dim_nf, op_dim_nf), grarr(NDim, op_dim_nf))
-                    Zarr = x_v(Op_V(n_op,nf)%P(1:op_dim_nf), :)
-                    grarr = gr(:, Op_V(n_op,nf)%P(1:op_dim_nf), nf)
+                    Zarr(1:op_dim_nf,1:op_dim_nf) = x_v(Op_V(n_op,nf)%P(1:op_dim_nf), 1:op_dim_nf)
+                    grarr(:,1:op_dim_nf) = gr(:, Op_V(n_op,nf)%P(1:op_dim_nf), nf)
                     beta  = 0.d0
                     alpha = 1.D0
-                    CALL ZGEMM('N', 'N', NDim, op_dim_nf, op_dim_nf, alpha, grarr, Ndim, Zarr, op_dim_nf, beta, xp_v, Ndim)
-                    Deallocate(Zarr, grarr)
+                    CALL ZGEMM('N', 'N', NDim, op_dim_nf, op_dim_nf, alpha, grarr, Ndim, Zarr, size(Zarr,1), beta, xp_v, Ndim)
                     beta  = cmplx ( 1.0d0, 0.0d0, kind(0.D0))
                     alpha = -1.D0
                     CALL ZGEMM('N','T',Ndim,Ndim,op_dim_nf,alpha,xp_v, Ndim, y_v, Ndim,beta,gr(1,1,nf), Ndim)
@@ -287,17 +300,11 @@ module upgrade_mod
            nsigma%f(n_op,nt) = nsigma_new%f(1,1) ! real(ns_new,Kind=kind(0.d0))
         endif
         
-        if (op_dim > 0) then
-           deallocate ( Mat, Delta, u, v )
-           deallocate ( y_v, xp_v, x_v )
-        endif
-
-        If ( str_to_upper(mode) == "FINAL" )  then
+        If ( is_final )  then
            Call Control_upgrade(toggle)
            Call Control_upgrade_eff(toggle)
         endif
 
-        Call nsigma_new%clear()
 
       End Subroutine Upgrade2
 
