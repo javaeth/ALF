@@ -35,85 +35,17 @@
 !> ALF-project
 !>
 !> @brief
-!> This File is a template for defining new models. 
-!> One can define a new model class by copying this file, replacing alle occurences
-!> of Z2_Gauge_Tri by the Hamiltonian name, populating the subroutines below as needed
-!> adding the Hamiltonian name to the file Prog/Hamiltonians.list.
-
-!> @details
-!> The public variables of this module are the following
+!> Unconstrained Z2 gauge theory coupled to spin-1/2 fermions on the triangular lattice,
 !>
+!>   H = t sum_b Z_b K_b - h sum_b X_b ,   K_b = sum_sigma ( c^dag_{i,sigma} c_{j,sigma} + h.c. ),
 !>
-!> @param [public] OP_V
-!> \verbatim
-!> Type (Operator), dimension(:,:), allocatable
-!> List of operators of type=1,2 and 3 describing the sequence of interactions on a time slice.
-!> The first index runs over this sequence. The second corresponds to the flavor index.  \endverbatim
+!> following W. Kennedy, J. C. Inacio, F. F. Assaad, arXiv:2611.16988, Appendix B.
+!> Each bond b carries an Ising field s_b(tau) (Z eigenvalue); the transverse field h generates the
+!> Ising coupling in imaginary time, J = -1/2 ln tanh(Dtau h).
 !>
-!> @param [public] OP_T
-!> \verbatim
-!> Type (Operator), dimension(:,:), allocatable
-!> Sequence of  operators  accounting for the  hopping on a  time slice. This can include  various
-!> checkerboard decompositions. The first index runs over this sequence. The second corresponds to
-!> the flavor index. \endverbatim
-!> *  The progagation reads:
-!> \f$ \prod_{\tau} \; \;  \prod_{n=1}^{N_V}e^{V_n(\tau)}  \prod_{n=1}^{N_T}e^{T_n}  \f$.  That is
-!> first the hopping and then the potential energy.
-!>
-!>@param [public] WF_L
-!> \verbatim Type (WaveFunction), dimension(:),   allocatable
-!> Left trial wave function.  \endverbatim
-!>
-!> @param [public] WF_R
-!> \verbatim Type (WaveFunction), dimension(:),   allocatable
-!> Right trial wave function.   For both wave functions the index runs over the flavor index. \endverbatim
-!>
-!> @param [public]  nsigma
-!> \verbatim Type(Fields)
-!> Contains all auxiliary fields in the variable f(:,:). The first index runs through the operator
-!> sequence. The second through the time slices.   \endverbatim
-!
-!> @param [public]  Ndim
-!> \verbatim Integer
-!> Total number of orbitals. e.g. # unit cells * # orbitals per unit cell.  \endverbatim
-!
-!> @param [public]  N_FL
-!> \verbatim Integer
-!> # of flavors.  Propagation is block diagonal in flavors.  \endverbatim
-!
-!> @param [public]  N_SUN
-!> \verbatim Integer
-!> # of colors.  Propagation is color independent.  \endverbatim
-!>
-!> @param [public] Ltrot
-!> \verbatim Integer
-!> Available measurment interval in units of Delta Tau. \endverbatim
-!>
-!> @param [public] Thtrot
-!>  \verbatim Integer
-!> Effective projection parameter in units of Delta Tau.  (Only relevant if projective option is turned on) \endverbatim
-!>
-!> @param [public] Projector
-!> \verbatim Logical
-!> Flag for projector. If true then the total number of time slices will correspond to Ltrot + 2*Thtrot \endverbatim
-!>
-!> @param [public] Group_Comm
-!> \verbatim Integer
-!> Defines MPI communicator  \endverbatim
-!
-!> @param [public] Symm
-!> \verbatim Logical  \endverbatim
-!> If set to true then the green functions will be symmetrized
-!> before being  sent to the Obser, ObserT subroutines.
-!> In particular, the transformation,  \f$ \tilde{G} =  e^{-\Delta \tau T /2 } G e^{\Delta \tau T /2 } \f$
-!> will be carried out  and \f$ \tilde{G} \f$  will be sent to the Obser and ObserT subroutines.  Note that
-!> if you want to use this  feature, then you have to be sure the hopping and interaction terms are decomposed
-!> symmetrically. If Symm is true, the propagation reads:
-!> \f$ \prod_{\tau} \; \;  \prod_{n=N_T}^{1}e^{T_n/2} \prod_{n=1}^{N_V}e^{V_n(\tau)}  \prod_{n=1}^{N_T}e^{T_n/2}  \f$
-!>
-!>
-!> You still have to add some docu for the other private variables in this module.
-!>
+!> Operator layout in Op_V(:,1):
+!>   1 .. N_bonds                : bond operators exp(-Dtau t s_b K_b)        (type 1)
+!>   N_bonds+1 .. N_bonds+Latt%N : theta_i fields of the Gauss-law projector  (type 3, only if Constraint)
 !--------------------------------------------------------------------
 
     submodule (Hamiltonian_main) ham_Z2_Gauge_Tri_smod
@@ -131,7 +63,7 @@
       Use LRC_Mod
 
       Implicit none
-      
+
       type, extends(ham_base) :: ham_Z2_Gauge_Tri
       contains
         ! Set Hamiltonian-specific procedures
@@ -139,14 +71,38 @@
         procedure, nopass :: Alloc_obs
         procedure, nopass :: Obser
         procedure, nopass :: ObserT
-        ! procedure, nopass :: ##PROCEDURE_NAME##  ! Some other procedure defined in ham_base
+        procedure, nopass :: S0
+        procedure, nopass :: Hamiltonian_set_nsigma
 #ifdef HDF5
         procedure, nopass :: write_parameters_hdf5
 #endif
       end type ham_Z2_Gauge_Tri
 
+      !#PARAMETERS START# VAR_lattice
+      Character (len=64) :: Model = 'Z2_Gauge_Tri'   ! Value not relevant
+      Character (len=64) :: Lattice_type = 'Triangular'
+      Integer            :: L1 = 4   ! Length in direction a_1 (must be even for the pi-flux trial state)
+      Integer            :: L2 = 4   ! Length in direction a_2
+      !#PARAMETERS END#
+
+      !#PARAMETERS START# VAR_Model_Generic
+      !Integer              :: N_SUN        = 2        ! Number of colors
+      !Integer              :: N_FL         = 1        ! Number of flavors
+      real(Kind=Kind(0.d0)) :: Dtau         = 0.1d0    ! Thereby Ltrot=Beta/dtau
+      real(Kind=Kind(0.d0)) :: Beta         = 5.d0     ! Inverse temperature
+      !logical              :: Symm         = .false.  ! Whether symmetrization takes place
+      !logical              :: Projector    = .false.  ! Whether the projective algorithm is used
+      real(Kind=Kind(0.d0)) :: Theta        = 10.d0    ! Projection parameter
+      !#PARAMETERS END#
+
       !#PARAMETERS START# VAR_Z2_Gauge_Tri
-      real(Kind=Kind(0.d0)) :: Ham_t = 1.d0   ! Fermion hopping amplitude t in t*Z_b*K_b
+      real(Kind=Kind(0.d0)) :: Ham_t         = 1.d0    ! Fermion hopping amplitude t in t*Z_b*K_b
+      real(Kind=Kind(0.d0)) :: Ham_h         = 0.5d0   ! Transverse field h (must be > 0)
+      real(Kind=Kind(0.d0)) :: Ham_chem      = 0.d0    ! Chemical potential (0 = half filling by symmetry)
+      Integer               :: N_part        = -1      ! Particles per flavor in trial state; <0 -> Ndim/2
+      real(Kind=Kind(0.d0)) :: Trial_eps     = 1.d-4   ! Weak perturbation if the pi-flux trial state is degenerate
+      logical               :: Constraint    = .false. ! Impose Gauss law Q_i = +1 via projector
+      Integer               :: N_theta_moves = -1      ! theta-flip attempts per visit of slice Ltrot; <0 -> 10*N_sites
       !#PARAMETERS END#
 
       Type (Lattice),       target :: Latt
@@ -154,8 +110,18 @@
       Type (Hopping_Matrix_type), Allocatable :: Hopping_Matrix(:)
       Integer, allocatable :: List(:,:), Invlist(:,:)  ! For orbital structure of Unit cell
 
+      !> Bond and plaquette bookkeeping
+      Integer              :: N_bonds, N_ops
+      Integer, allocatable :: Bond_list(:,:)   ! Bond_list(nb,1:3) = (I, J, orientation)
+      Integer, allocatable :: Bond_of(:,:)     ! Bond_of(I,o) = nb
+      Integer, allocatable :: Star(:,:)        ! Star(I,1:6) = bonds touching site I
+      Integer, allocatable :: Tri_up(:,:), Tri_dn(:,:)  ! Bonds of up/down triangles attached to site I
+
+      !> Ising action in imaginary time: DW_Ising_tau(x) = exp(-2 J x), x = product of the two spins on a link
+      Real (Kind=Kind(0.d0)) :: DW_Ising_tau(-1:1)
+
     contains
-      
+
       module Subroutine Ham_Alloc_Z2_Gauge_Tri
         allocate(ham_Z2_Gauge_Tri::ham)
       end Subroutine Ham_Alloc_Z2_Gauge_Tri
@@ -178,7 +144,7 @@
 #endif
           Implicit none
 
-          integer                :: ierr, nf, unit_info
+          integer                :: ierr, nf, unit_info, I
           Character (len=64)     :: file_info
 
 
@@ -192,24 +158,57 @@
           igroup           = irank/isize_g
 #endif
 
-!           ! From dynamically generated file "Hamiltonian_Z2_Gauge_Tri_read_write_parameters.F90"
-!           call read_parameters()
-! 
-!           Ltrot = nint(beta/dtau)
-!           if (Projector) Thtrot = nint(theta/dtau)
-!           Ltrot = Ltrot+2*Thtrot
-! 
-!           ! Setup the Bravais lattice
-!           call Ham_Latt
-! 
-!           ! Setup the hopping / single-particle part
-!           call Ham_Hop
-! 
-!           ! Setup the interaction.
-!           call Ham_V
-! 
-!           ! Setup the trival wave function, in case of a projector approach
-!           if (Projector) Call Ham_Trial()
+          ! From dynamically generated file "Hamiltonian_Z2_Gauge_Tri_read_write_parameters.F90"
+          call read_parameters()
+
+          ! Setup the Bravais lattice
+          call Ham_Latt
+
+          ! Checks
+          If ( str_to_upper(Lattice_type) /= "TRIANGULAR" ) then
+             Write(error_unit,*) 'Ham_Set: Z2_Gauge_Tri is only implemented for Lattice_type = Triangular'
+             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+          endif
+          If ( N_FL /= 1 ) then
+             Write(error_unit,*) 'Ham_Set: Z2_Gauge_Tri requires N_FL = 1 (spin is the color index N_SUN)'
+             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+          endif
+          If ( .not. ( Ham_h > 0.d0 ) ) then
+             Write(error_unit,*) 'Ham_Set: Z2_Gauge_Tri requires Ham_h > 0'
+             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+          endif
+          If ( Projector .and. mod(L1,2) /= 0 ) then
+             Write(error_unit,*) 'Ham_Set: the pi-flux trial state of Z2_Gauge_Tri requires even L1'
+             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+          endif
+          Do I = 1,Latt%N
+             If ( Invlist(I,1) /= I ) then
+                Write(error_unit,*) 'Ham_Set: unexpected orbital ordering (Invlist(I,1) /= I)'
+                CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
+          Enddo
+
+          Ltrot  = nint(beta/dtau)
+          Thtrot = 0
+          if (Projector) Thtrot = nint(theta/dtau)
+          Ltrot = Ltrot+2*Thtrot
+
+          ! Bonds, stars and triangles
+          call Setup_bonds
+
+          ! Setup the hopping / single-particle part (chemical potential only)
+          call Ham_Hop
+
+          ! Setup the interaction.
+          call Ham_V
+
+          ! Setup the trial wave function, in case of a projector approach
+          if (Projector) Call Ham_Trial()
+
+          ! Ising action in imaginary time
+          DW_Ising_tau( 1) = tanh(Dtau*Ham_h)
+          DW_Ising_tau(-1) = 1.d0/DW_Ising_tau(1)
+          DW_Ising_tau( 0) = 1.d0
 
 #ifdef MPI
           If (Irank_g == 0) then
@@ -219,132 +218,355 @@
              write(File_info,'(A,I0,A)') "Temp_",igroup,"/info"
 #endif
              Open(newunit=unit_info, file=file_info, status="unknown", position="append")
-!              Write(unit_info,*) '====================================='
-!              Write(unit_info,*) 'Model is      :  Z2_Gauge_Tri'
-!              Write(unit_info,*) 'Lattice is    : ', Lattice_type
-!              Write(unit_info,*) '# unit cells  : ', Latt%N 
-!              Write(unit_info,*) '# of orbitals : ', Latt_unit%Norb
-!              Write(unit_info,*) 'Checkerboard  : ', Checkerboard
-!              Write(unit_info,*) 'Symm. decomp  : ', Symm
-!              if (Projector) then
-!                 Write(unit_info,*) 'Projective version'
-!                 Write(unit_info,*) 'Theta         : ', Theta
-!                 Write(unit_info,*) 'Tau_max       : ', beta
-!              else
-!                 Write(unit_info,*) 'Finite temperture version'
-!                 Write(unit_info,*) 'Beta          : ', Beta
-!              endif
-!              Write(unit_info,*) 'dtau,Ltrot_eff: ', dtau,Ltrot
-!              Write(unit_info,*) 'N_SUN         : ',   N_SUN
-!              Write(unit_info,*) 'N_FL          : ', N_FL
-!              if (Projector) then
-!                 Do nf = 1,N_FL
-!                    Write(unit_info,*) 'Degen of right trial wave function: ', WF_R(nf)%Degen
-!                    Write(unit_info,*) 'Degen of left  trial wave function: ', WF_L(nf)%Degen
-!                 enddo
-!              endif
+             Write(unit_info,*) '====================================='
+             Write(unit_info,*) 'Model is      :  Z2_Gauge_Tri'
+             Write(unit_info,*) 'Lattice is    : ', Lattice_type
+             Write(unit_info,*) 'L1, L2        : ', L1, L2
+             Write(unit_info,*) '# unit cells  : ', Latt%N
+             Write(unit_info,*) '# of orbitals : ', Latt_unit%Norb
+             Write(unit_info,*) '# of bonds    : ', N_bonds
+             Write(unit_info,*) 'Symm. decomp  : ', Symm
+             if (Projector) then
+                Write(unit_info,*) 'Projective version'
+                Write(unit_info,*) 'Theta         : ', Theta
+                Write(unit_info,*) 'Tau_max       : ', beta
+                Write(unit_info,*) '# of particles: ', N_part
+             else
+                Write(unit_info,*) 'Finite temperture version'
+                Write(unit_info,*) 'Beta          : ', Beta
+             endif
+             Write(unit_info,*) 'dtau,Ltrot_eff: ', dtau,Ltrot
+             Write(unit_info,*) 'N_SUN         : ', N_SUN
+             Write(unit_info,*) 'N_FL          : ', N_FL
+             Write(unit_info,*) 'Ham_t         : ', Ham_t
+             Write(unit_info,*) 'Ham_h         : ', Ham_h
+             Write(unit_info,*) 'Ham_chem      : ', Ham_chem
+             Write(unit_info,*) 'J (tau)       : ', -0.5d0*log(tanh(Dtau*Ham_h))
+             Write(unit_info,*) 'Constraint    : ', Constraint
+             Write(unit_info,*) 'N_theta_moves : ', N_theta_moves
+             if (Projector) then
+                Do nf = 1,N_FL
+                   Write(unit_info,*) 'Degen of right trial wave function: ', WF_R(nf)%Degen
+                   Write(unit_info,*) 'Degen of left  trial wave function: ', WF_L(nf)%Degen
+                enddo
+             endif
              Close(unit_info)
 #ifdef MPI
           Endif
 #endif
         end Subroutine Ham_Set
 
+!--------------------------------------------------------------------
+!> @brief
+!> Sets the lattice
+!--------------------------------------------------------------------
+        Subroutine Ham_Latt
+
+          Use Predefined_Lattices
+
+          Implicit none
+
+          Call Predefined_Latt(Lattice_type, L1, L2, Ndim, List, Invlist, Latt, Latt_Unit)
+
+        end Subroutine Ham_Latt
 
 !--------------------------------------------------------------------
-!> @author
-!> ALF Collaboration
-!>
+!> @brief
+!> Bond list, stars of the Gauss operators and elementary triangles.
+!> Bond nb = 3*(I-1)+o connects I with I+a1 (o=1), I+a2 (o=2), I+a2-a1 (o=3).
+!--------------------------------------------------------------------
+        Subroutine Setup_bonds
+
+          Implicit none
+
+          Integer :: I, J, o, nb, n, Ia1
+          Integer, allocatable :: N_star(:)
+
+          N_bonds = 3*Latt%N
+          N_ops   = N_bonds
+          If (Constraint) N_ops = N_bonds + Latt%N
+
+          Allocate ( Bond_list(N_bonds,3), Bond_of(Latt%N,3), Star(Latt%N,6), N_star(Latt%N) )
+          Allocate ( Tri_up(Latt%N,3), Tri_dn(Latt%N,3) )
+
+          Do I = 1,Latt%N
+             Do o = 1,3
+                select case (o)
+                case (1)
+                   J = Latt%nnlist(I, 1,0)
+                case (2)
+                   J = Latt%nnlist(I, 0,1)
+                case (3)
+                   J = Latt%nnlist(I,-1,1)
+                end select
+                nb = 3*(I-1) + o
+                Bond_list(nb,1) = I
+                Bond_list(nb,2) = J
+                Bond_list(nb,3) = o
+                Bond_of(I,o)    = nb
+             Enddo
+          Enddo
+
+          N_star = 0
+          Star   = 0
+          Do nb = 1,N_bonds
+             Do n = 1,2
+                I = Bond_list(nb,n)
+                N_star(I) = N_star(I) + 1
+                If (N_star(I) > 6) then
+                   Write(error_unit,*) 'Setup_bonds: more than 6 bonds touch site ', I
+                   CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+                endif
+                Star(I,N_star(I)) = nb
+             Enddo
+          Enddo
+          Do I = 1,Latt%N
+             If (N_star(I) /= 6) then
+                Write(error_unit,*) 'Setup_bonds: site ', I, ' has ', N_star(I), ' bonds instead of 6'
+                CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
+          Enddo
+
+          Do I = 1,Latt%N
+             Ia1 = Latt%nnlist(I,1,0)
+             Tri_up(I,1) = Bond_of(I,1)
+             Tri_up(I,2) = Bond_of(I,2)
+             Tri_up(I,3) = Bond_of(Ia1,3)
+             Tri_dn(I,1) = Bond_of(Ia1,3)
+             Tri_dn(I,2) = Bond_of(Latt%nnlist(I,0,1),1)
+             Tri_dn(I,3) = Bond_of(Ia1,2)
+          Enddo
+
+          Deallocate (N_star)
+
+        end Subroutine Setup_bonds
+
+!--------------------------------------------------------------------
+!> @brief
+!> Sets the hopping: no hopping in Op_T (all hopping sits in the bond operators),
+!> only the chemical potential.
+!--------------------------------------------------------------------
+        Subroutine Ham_Hop
+
+          Implicit none
+
+          Real (Kind=Kind(0.d0) ), allocatable :: Ham_T_vec(:), Ham_Chem_vec(:), Phi_X_vec(:), Phi_Y_vec(:)
+          Integer, allocatable ::   N_Phi_vec(:)
+          Logical ::  Bulk = .False.,  Checkerboard = .False.
+
+          Allocate (Ham_T_vec(N_FL), Ham_Chem_vec(N_FL), Phi_X_vec(N_FL), Phi_Y_vec(N_FL), N_Phi_vec(N_FL) )
+
+          Ham_T_vec      = 0.d0
+          Ham_Chem_vec   = Ham_chem
+          Phi_X_vec      = 0.d0
+          Phi_Y_vec      = 0.d0
+          N_Phi_vec      = 0
+
+          Call  Set_Default_hopping_parameters_triangular(Hopping_Matrix, Ham_T_vec, Ham_Chem_vec, Phi_X_vec, Phi_Y_vec, &
+               &                                          Bulk, N_Phi_vec, N_FL, List, Invlist, Latt, Latt_unit )
+          Call  Predefined_Hoppings_set_OPT(Hopping_Matrix, List, Invlist, Latt, Latt_unit, Dtau, Checkerboard, Symm, OP_T )
+
+          Deallocate (Ham_T_vec, Ham_Chem_vec, Phi_X_vec, Phi_Y_vec, N_Phi_vec )
+
+        end Subroutine Ham_Hop
+
+!--------------------------------------------------------------------
+!> @brief
+!> Sets the interaction: one Ising operator exp(-Dtau t s_b K_b) per bond.
+!--------------------------------------------------------------------
+        Subroutine Ham_V
+
+          Use Predefined_Int
+          Implicit none
+
+          Integer :: nb
+
+          Allocate(Op_V(N_ops, N_FL))
+          Do nb = 1,N_bonds
+             Call Predefined_Int_Ising_SUN( Op_V(nb,1), Bond_list(nb,1), Bond_list(nb,2), Dtau, Ham_t )
+          Enddo
+
+        end Subroutine Ham_V
+
+!--------------------------------------------------------------------
+!> @brief
+!> Trial wave function: ground state of a staggered pi-flux hopping on the triangular lattice
+!> (product of eta around every up triangle = -1, around every down triangle = +1).
+!--------------------------------------------------------------------
+        Subroutine Ham_Trial()
+
+          Use Natural_Constants, only: pi
+          Implicit none
+
+          Integer                              :: nf, I, J, n, nb, o, x, k
+          Real (Kind=Kind(0.d0)), allocatable  :: H0(:,:), U0(:,:), E0(:), eta(:)
+          Real (Kind=Kind(0.d0))               :: Degen, P_up, P_dn
+          Integer                              :: unit_info
+
+          If (N_part < 0) N_part = Ndim/2
+
+          Allocate(WF_L(N_FL),WF_R(N_FL))
+          do nf=1,N_FL
+             Call WF_alloc(WF_L(nf),Ndim,N_part)
+             Call WF_alloc(WF_R(nf),Ndim,N_part)
+          enddo
+
+          Allocate( eta(N_bonds) )
+          Do nb = 1,N_bonds
+             I = Bond_list(nb,1)
+             o = Bond_list(nb,3)
+             x = modulo(Latt%list(I,1),2)
+             eta(nb) = 1.d0
+             If ( o /= 1 .and. x == 1 ) eta(nb) = -1.d0
+          Enddo
+
+          ! Check the flux pattern
+          Do I = 1,Latt%N
+             P_up = 1.d0; P_dn = 1.d0
+             Do k = 1,3
+                P_up = P_up*eta(Tri_up(I,k))
+                P_dn = P_dn*eta(Tri_dn(I,k))
+             Enddo
+             If ( nint(P_up) /= -1 .or. nint(P_dn) /= 1 ) then
+                Write(error_unit,*) 'Ham_Trial: wrong flux pattern at site ', I, P_up, P_dn
+                CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
+          Enddo
+
+          Allocate(H0(Ndim,Ndim), U0(Ndim,Ndim), E0(Ndim))
+          Call Build_trial_H0(0.d0)
+          Call Diag(H0,U0,E0)
+          Degen = E0(N_part+1) - E0(N_part)
+          If ( Degen < 1.d-6 ) then
+             Call Build_trial_H0(Trial_eps)
+             Call Diag(H0,U0,E0)
+             Open(newunit=unit_info, file="info", status="unknown", position="append")
+             Write(unit_info,*) 'Trial state degenerate (', Degen, '); perturbed with Trial_eps = ', Trial_eps
+             Degen = E0(N_part+1) - E0(N_part)
+             Write(unit_info,*) 'New trial-state gap: ', Degen
+             Close(unit_info)
+          endif
+
+          Do nf = 1,N_FL
+             do n = 1,N_part
+                do I = 1,Ndim
+                   WF_L(nf)%P(I,n) = U0(I,n)
+                   WF_R(nf)%P(I,n) = U0(I,n)
+                enddo
+             enddo
+             WF_L(nf)%Degen = Degen
+             WF_R(nf)%Degen = Degen
+          enddo
+
+          Deallocate(H0, U0, E0, eta)
+
+        contains
+
+          Subroutine Build_trial_H0(eps)
+            Real (Kind=Kind(0.d0)), intent(in) :: eps
+            Real (Kind=Kind(0.d0)) :: X1
+            Integer :: nb1, I1, J1
+            H0 = 0.d0
+            Do nb1 = 1,N_bonds
+               I1 = Bond_list(nb1,1)
+               J1 = Bond_list(nb1,2)
+               X1 = eta(nb1)
+               If ( Bond_list(nb1,3) == 1 ) X1 = X1*(1.d0 + eps*cos(pi*real(Latt%list(I1,1),kind(0.d0))))
+               H0(I1,J1) = H0(I1,J1) + X1
+               H0(J1,I1) = H0(J1,I1) + X1
+            Enddo
+          end Subroutine Build_trial_H0
+
+        end Subroutine Ham_Trial
+
+!--------------------------------------------------------------------
+!> @brief
+!> Effective bond spin on time slice nt. The Gauss-law twist is added with the constraint.
+!--------------------------------------------------------------------
+        Integer function s_eff(nb, nt)
+          Implicit none
+          Integer, Intent(IN) :: nb, nt
+          s_eff = nsigma%i(nb,nt)
+        end function s_eff
+
+!--------------------------------------------------------------------
+!> @brief
+!> Product of the two bond spins on the imaginary-time link (nt, nt+1) (nt+1 -> 1 for nt = Ltrot).
+!> The slice nt side enters through s_eff.
+!--------------------------------------------------------------------
+        Integer function link_prod(nb, nt)
+          Implicit none
+          Integer, Intent(IN) :: nb, nt
+          Integer :: nt1
+          nt1 = nt + 1
+          If (nt1 > Ltrot) nt1 = 1
+          link_prod = s_eff(nb,nt) * nsigma%i(nb,nt1)
+        end function link_prod
+
+!--------------------------------------------------------------------
+!> @brief
+!> Single spin flip S0 ratio: exp(-S0(new))/exp(-S0(old)) for flipping field n on slice nt.
+!--------------------------------------------------------------------
+        Real (Kind=Kind(0.d0)) function S0(n,nt,Hs_new)
+          Implicit none
+          Integer, Intent(IN) :: n,nt
+          complex (Kind=Kind(0.d0)), Intent(In) :: Hs_new
+
+          Integer :: nt_m
+
+          S0 = 1.d0
+          If ( n > N_bonds ) return
+
+          nt_m = nt - 1
+          If (nt_m < 1) nt_m = Ltrot
+          If (Projector) then
+             If ( nt < Ltrot ) S0 = S0*DW_Ising_tau( link_prod(n,nt) )
+             If ( nt > 1     ) S0 = S0*DW_Ising_tau( link_prod(n,nt_m) )
+          else
+             S0 = DW_Ising_tau( link_prod(n,nt) ) * DW_Ising_tau( link_prod(n,nt_m) )
+          endif
+
+        end function S0
+
+!--------------------------------------------------------------------
+!> @brief
+!> Initial field: one random +-1 per bond, constant in imaginary time.
+!--------------------------------------------------------------------
+        Subroutine  Hamiltonian_set_nsigma(Initial_field)
+
+          Implicit none
+          Complex (Kind=Kind(0.d0)), allocatable, dimension(:,:), Intent(INOUT) :: Initial_field
+
+          Integer :: nb, nt
+          Real (Kind=Kind(0.d0)) :: X
+
+          Allocate( Initial_field(N_ops, Ltrot) )
+          Initial_field = cmplx(0.d0, 0.d0, kind(0.d0))
+          Do nb = 1,N_bonds
+             X = 1.d0
+             If ( ranf_wrap() > 0.5d0 ) X = -1.d0
+             Do nt = 1,Ltrot
+                Initial_field(nb,nt) = cmplx(X, 0.d0, kind(0.d0))
+             Enddo
+          Enddo
+
+        end Subroutine Hamiltonian_set_nsigma
+
+!--------------------------------------------------------------------
 !> @brief
 !> Specifiy the equal time and time displaced observables
-!> @details
 !--------------------------------------------------------------------
         Subroutine  Alloc_obs(Ltau)
 
           Implicit none
           !>  Ltau=1 if time displaced correlations are considered.
           Integer, Intent(In) :: Ltau
-          Integer    ::  i, N, Nt
-          Character (len=64) ::  Filename
-          Character (len=:), allocatable ::  Channel
-
-
-!           ! Scalar observables
-!           Allocate ( Obs_scal(4) )
-!           Do I = 1,Size(Obs_scal,1)
-!             select case (I)
-!             case (1)
-!               N = 1;   Filename = "Kin"
-!             case (2)
-!               N = 1;   Filename = "Pot"
-!             case (3)
-!               N = 1;   Filename = "Part"
-!             case (4)
-!               N = 1;   Filename = "Ener"
-!             case default
-!               Write(6,*) ' Error in Alloc_obs '
-!             end select
-!             Call Obser_Vec_make(Obs_scal(I),N,Filename)
-!           enddo
-! 
-!           ! Equal time correlators
-!           Allocate ( Obs_eq(3) )
-!           Do I = 1,Size(Obs_eq,1)
-!             select case (I)
-!             case (1)
-!               Filename = "Green"
-!             case (2)
-!               Filename = "SpinZ"
-!             case (3)
-!               Filename = "Den"
-!             case default
-!               Write(6,*) ' Error in Alloc_obs '
-!             end select
-!             Nt = 1
-!             Channel = '--'
-!             Call Obser_Latt_make(Obs_eq(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
-!           enddo
-! 
-!           If (Ltau == 1) then
-!             ! Time-displaced correlators
-!             Allocate ( Obs_tau(3) )
-!             Do I = 1,Size(Obs_tau,1)
-!               select case (I)
-!               case (1)
-!                 Channel = 'P' ; Filename = "Green"
-!               case (2)
-!                 Channel = 'PH'; Filename = "SpinZ"
-!               case (3)
-!                 Channel = 'PH'; Filename = "Den"
-!               case default
-!                 Write(6,*) ' Error in Alloc_obs '
-!               end select
-!               Nt = Ltrot+1-2*Thtrot
-!               If(Projector) Channel = 'T0'
-!               Call Obser_Latt_make(Obs_tau(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
-!             enddo
-!           endif
 
         End Subroutine Alloc_obs
 
 !--------------------------------------------------------------------
-!> @author
-!> ALF Collaboration
-!>
 !> @brief
 !> Computes equal time observables
-!> @details
-!> @param [IN] Gr   Complex(:,:,:)
-!> \verbatim
-!>  Green function: Gr(I,J,nf) = <c_{I,nf } c^{dagger}_{J,nf } > on time slice ntau
-!> \endverbatim
-!> @param [IN] Phase   Complex
-!> \verbatim
-!>  Phase
-!> \endverbatim
-!> @param [IN] Ntau Integer
-!> \verbatim
-!>  Time slice
-!> \endverbatim
 !-------------------------------------------------------------------
         subroutine Obser(GR,Phase,Ntau, Mc_step_weight)
 
@@ -357,62 +579,11 @@
           Integer,                   INTENT(IN) :: Ntau
           Real    (Kind=Kind(0.d0)), INTENT(IN) :: Mc_step_weight
 
-          !Local
-          Complex (Kind=Kind(0.d0)), allocatable :: GRC(:,:,:)
-          Complex (Kind=Kind(0.d0)) :: ZK
-          Complex (Kind=Kind(0.d0)) :: ZP, ZS
-          Integer :: I, J, nf
-          ! Add local variables as needed
-
-          ZP = PHASE/Real(Phase, kind(0.D0))
-          ZS = Real(Phase, kind(0.D0))/Abs(Real(Phase, kind(0.D0)))
-
-          ZS = ZS*Mc_step_weight
-
-          allocate(GRC(Ndim,Ndim,N_FL))
-          
-          Do nf = 1,N_FL
-             Do I = 1,Ndim
-                Do J = 1,Ndim
-                   GRC(I, J, nf) = -GR(J, I, nf)
-                Enddo
-                GRC(I, I, nf) = 1.D0 + GRC(I, I, nf)
-             Enddo
-          Enddo
-          ! GRC(i,j,nf) = < c^{dagger}_{i,nf } c_{j,nf } >
-
-          ! Compute scalar observables.
-
-
-          ! Compute equal-time correlations
-
-          deallocate(GRC)
         end Subroutine Obser
 
-
 !--------------------------------------------------------------------
-!> @author
-!> ALF Collaboration
-!>
 !> @brief
 !> Computes time displaced  observables
-!> @details
-!> @param [IN] NT, Integer
-!> \verbatim
-!>  Imaginary time
-!> \endverbatim
-!> @param [IN] GT0, GTT, G00, GTT,  Complex(:,:,:)
-!> \verbatim
-!>  Green functions:
-!>  GT0(I,J,nf) = <T c_{I,nf }(tau) c^{dagger}_{J,nf }(0  )>
-!>  G0T(I,J,nf) = <T c_{I,nf }(0  ) c^{dagger}_{J,nf }(tau)>
-!>  G00(I,J,nf) = <T c_{I,nf }(0  ) c^{dagger}_{J,nf }(0  )>
-!>  GTT(I,J,nf) = <T c_{I,nf }(tau) c^{dagger}_{J,nf }(tau)>
-!> \endverbatim
-!> @param [IN] Phase   Complex
-!> \verbatim
-!>  Phase
-!> \endverbatim
 !-------------------------------------------------------------------
         Subroutine ObserT(NT,  GT0,G0T,G00,GTT, PHASE,  Mc_step_weight)
 
@@ -424,17 +595,7 @@
           Complex (Kind=Kind(0.d0)), INTENT(IN) :: GT0(Ndim,Ndim,N_FL),G0T(Ndim,Ndim,N_FL),G00(Ndim,Ndim,N_FL),GTT(Ndim,Ndim,N_FL)
           Complex (Kind=Kind(0.d0)), INTENT(IN) :: Phase
           Real    (Kind=Kind(0.d0)), INTENT(IN) :: Mc_step_weight
-          
-          !Locals
-          Complex (Kind=Kind(0.d0)) :: ZP, ZS
-          ! Add local variables as needed
-
-          ZP = PHASE/Real(Phase, kind(0.D0))
-          ZS = Real(Phase, kind(0.D0))/Abs(Real(Phase, kind(0.D0)))
-          ZS = ZS * Mc_step_weight
-
-          ! Compute observables
 
         end Subroutine OBSERT
-        
+
     end submodule ham_Z2_Gauge_Tri_smod
