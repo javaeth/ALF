@@ -73,6 +73,8 @@
         procedure, nopass :: ObserT
         procedure, nopass :: S0
         procedure, nopass :: Hamiltonian_set_nsigma
+        procedure, nopass :: Global_move_tau
+        procedure, nopass :: Overide_global_tau_sampling_parameters
 #ifdef HDF5
         procedure, nopass :: write_parameters_hdf5
 #endif
@@ -146,6 +148,8 @@
 #if defined (MPI) || defined(TEMPERING)
           Use mpi
 #endif
+          Use QMC_runtime_var, only: get_Global_tau_moves, get_Global_moves, get_Langevin, get_HMC, &
+               &                     get_Sequential_MALA, get_Global_tau_MALA_moves, get_Global_MALA_moves
           Implicit none
 
           integer                :: ierr, nf, unit_info, I
@@ -184,6 +188,19 @@
           If ( Projector .and. mod(L1,2) /= 0 ) then
              Write(error_unit,*) 'Ham_Set: the pi-flux trial state of Z2_Gauge_Tri requires even L1'
              CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+          endif
+          If (Constraint) then
+             If ( .not. get_Global_tau_moves() ) then
+                Write(error_unit,*) 'Ham_Set: Constraint = .true. requires Global_tau_moves = .true. (theta moves)'
+                CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
+             If ( get_Global_moves() .or. get_Langevin() .or. get_HMC() .or. get_Sequential_MALA() .or. &
+                  & get_Global_tau_MALA_moves() .or. get_Global_MALA_moves() ) then
+                Write(error_unit,*) 'Ham_Set: Constraint = .true. is incompatible with Global_moves, Langevin, HMC'
+                Write(error_unit,*) '         and the MALA updates (the theta fields are discrete type-3 fields).'
+                CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
+             If ( N_theta_moves < 0 ) N_theta_moves = 10*Latt%N
           endif
           Do I = 1,Latt%N
              If ( Invlist(I,1) /= I ) then
@@ -247,7 +264,14 @@
              Write(unit_info,*) 'Ham_chem      : ', Ham_chem
              Write(unit_info,*) 'J (tau)       : ', -0.5d0*log(tanh(Dtau*Ham_h))
              Write(unit_info,*) 'Constraint    : ', Constraint
-             Write(unit_info,*) 'N_theta_moves : ', N_theta_moves
+             If (Constraint) then
+                Write(unit_info,*) 'Gauss-law projector Q_i=+1 inserted after time slice Ltrot = ', Ltrot
+                Write(unit_info,*) 'N_theta_moves : ', N_theta_moves
+                If ( .not. Projector ) then
+                   Write(unit_info,*) 'Dtau*Ham_h    : ', Dtau*Ham_h
+                   Write(unit_info,*) 'WARNING: theta moves mix slowly when Dtau*Ham_h < 0.05'
+                endif
+             endif
              if (Projector) then
                 Do nf = 1,N_FL
                    Write(unit_info,*) 'Degen of right trial wave function: ', WF_R(nf)%Degen
@@ -381,14 +405,34 @@
         Subroutine Ham_V
 
           Use Predefined_Int
+          Use Natural_Constants, only: pi
           Implicit none
 
-          Integer :: nb
+          Integer :: nb, I, nc, nf
 
           Allocate(Op_V(N_ops, N_FL))
           Do nb = 1,N_bonds
              Call Predefined_Int_Ising_SUN( Op_V(nb,1), Bond_list(nb,1), Bond_list(nb,2), Dtau, Ham_t )
           Enddo
+
+          ! Gauss-law projector: exp( i pi theta_I n_I ) on time slice Ltrot only. These operators must be
+          ! the last entries of Op_V: they act last on slice Ltrot, i.e. at the boundary Ltrot -> 1.
+          If (Constraint) then
+             nf = 1
+             Do I = 1,Latt%N
+                nc = N_bonds + I
+                Call Op_make(Op_V(nc,nf), 1)
+                Op_V(nc,nf)%P(1)   = I
+                Op_V(nc,nf)%O(1,1) = cmplx(1.d0, 0.d0, kind(0.d0))
+                Op_V(nc,nf)%alpha  = cmplx(0.d0, 0.d0, kind(0.d0))
+                Op_V(nc,nf)%g      = cmplx(0.d0, 0.d0, kind(0.d0))
+                Op_V(nc,nf)%type   = 3
+                Allocate(Op_V(nc,nf)%g_t(Ltrot))
+                Op_V(nc,nf)%g_t        = cmplx(0.d0, 0.d0, kind(0.d0))
+                Op_V(nc,nf)%g_t(Ltrot) = cmplx(0.d0, pi,   kind(0.d0))
+                Call Op_set(Op_V(nc,nf))
+             Enddo
+          endif
 
         end Subroutine Ham_V
 
@@ -485,12 +529,27 @@
 
 !--------------------------------------------------------------------
 !> @brief
-!> Effective bond spin on time slice nt. The Gauss-law twist is added with the constraint.
+!> theta_I in {0,1} of the Gauss-law projector (lives on time slice Ltrot).
+!--------------------------------------------------------------------
+        Integer function theta_of(I)
+          Implicit none
+          Integer, Intent(IN) :: I
+          theta_of = nint(real(nsigma%f(N_bonds+I,Ltrot),kind(0.d0)))
+        end function theta_of
+
+!--------------------------------------------------------------------
+!> @brief
+!> Effective bond spin on time slice nt. At finite temperature with the constraint, the bond state on
+!> slice Ltrot is twisted by prod_b X_b^{m_b}, m_b = theta_i + theta_j, so that
+!> s_eff_b(Ltrot) = (-1)^{theta_i+theta_j} s_b(Ltrot). No twist in projective runs.
 !--------------------------------------------------------------------
         Integer function s_eff(nb, nt)
           Implicit none
           Integer, Intent(IN) :: nb, nt
           s_eff = nsigma%i(nb,nt)
+          If ( Constraint .and. .not. Projector .and. nt == Ltrot ) then
+             If ( mod(theta_of(Bond_list(nb,1)) + theta_of(Bond_list(nb,2)), 2) == 1 ) s_eff = -s_eff
+          endif
         end function s_eff
 
 !--------------------------------------------------------------------
@@ -571,6 +630,64 @@
           Enddo
 
         end Subroutine Hamiltonian_set_nsigma
+
+!--------------------------------------------------------------------
+!> @brief
+!> Single theta flip on time slice Ltrot (Gauss-law projector). On all other slices no move is proposed.
+!> S0_ratio: projective -> 1 (left bosonic trial state <+| is invariant under X);
+!> finite T -> flipping theta_I negates the twisted link product of the 6 bonds of site I.
+!--------------------------------------------------------------------
+        Subroutine Global_move_tau(T0_Proposal_ratio, S0_ratio, &
+             &                     Flip_list, Flip_length,Flip_value,ntau)
+
+          Implicit none
+          Real (Kind= kind(0.d0)),INTENT(OUT) :: T0_Proposal_ratio, S0_ratio
+          Integer                ,INTENT(OUT) :: Flip_list(:)
+          Complex (Kind= Kind(0.d0)),INTENT(out) :: Flip_value(:)
+          Integer, INTENT(OUT) :: Flip_length
+          Integer, INTENT(IN)    :: ntau
+
+          Integer :: I, n, k
+
+          If ( .not. Constraint .or. ntau /= Ltrot ) then
+             Flip_length       = 0
+             T0_Proposal_ratio = 0.d0
+             S0_ratio          = 1.d0
+             return
+          endif
+
+          I = nranf(Latt%N)
+          n = N_bonds + I
+          Flip_length   = 1
+          Flip_list(1)  = n
+          Flip_value(1) = cmplx(1.d0 - real(nsigma%f(n,ntau),kind(0.d0)), 0.d0, kind(0.d0))
+          T0_Proposal_ratio = 1.d0
+
+          S0_ratio = 1.d0
+          If ( .not. Projector ) then
+             Do k = 1,6
+                S0_ratio = S0_ratio * DW_Ising_tau( link_prod(Star(I,k), Ltrot) )
+             Enddo
+          endif
+
+        end Subroutine Global_move_tau
+
+!--------------------------------------------------------------------
+!> @brief
+!> Sequential updates for the bond fields, global-tau moves only for the theta fields.
+!--------------------------------------------------------------------
+        Subroutine Overide_global_tau_sampling_parameters(Nt_sequential_start,Nt_sequential_end,N_Global_tau, N_Global_tau_MALA)
+
+          Implicit none
+          Integer, Intent(INOUT) :: Nt_sequential_start,Nt_sequential_end, N_Global_tau, N_Global_tau_MALA
+
+          Nt_sequential_start = 1
+          Nt_sequential_end   = N_bonds
+          N_Global_tau        = 0
+          If (Constraint) N_Global_tau = N_theta_moves
+          N_Global_tau_MALA   = 0
+
+        end Subroutine Overide_global_tau_sampling_parameters
 
 !--------------------------------------------------------------------
 !> @brief
