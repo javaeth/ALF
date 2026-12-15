@@ -215,6 +215,7 @@
 #if defined (MPI) || defined(TEMPERING)
           Use mpi
 #endif
+          Use Sierpinski_mod, only: Sierpinski_N_A
           Implicit none
 
           integer                :: nf, unit_info
@@ -332,6 +333,12 @@
              Write(unit_info,*) 't             : ', Ham_T
              Write(unit_info,*) 'Ham_U         : ', Ham_U
              if (abs(ham_h0) >= Eps_small ) Write(unit_info,*) 'Pinning field : ', ham_h0
+             if (str_to_upper(Lattice_type) == "SIERPINSKI") then
+                Write(unit_info,*) 'Generation    : ', L1
+                Write(unit_info,*) 'N_A, N_B      : ', Sierpinski_N_A(L1), Latt_unit%Norb - Sierpinski_N_A(L1)
+                Write(unit_info,*) 'Lieb spin S   : ', 0.5d0*dble(2*Sierpinski_N_A(L1) - Latt_unit%Norb)
+                if (Projector) Write(unit_info,*) 'Trial sector  : N_up = N_A, N_dn = N_B'
+             endif
              if (Index(str_to_upper(Lattice_type),'BILAYER') > 0 )  then
                Write(unit_info,*) 't2            : ', Ham_T2
                Write(unit_info,*) 'Ham_U2        : ', Ham_U2
@@ -645,12 +652,25 @@
              end select
              Call Obser_Vec_make(Obs_scal(I),N,Filename)
           enddo
-          ! Local quantities 
-          If (abs(ham_h0) >= Eps_small ) then
-            Allocate ( Obs_local(1) )
-            Filename = "SpinZ"
+          ! Local quantities: SpinZ = <n_up - n_dn>_i; on the Sierpinski lattice
+          ! also Den = <n>_i and Docc = <n_up n_dn>_i (the cluster has no translation symmetry).
+          N = 0
+          If (abs(ham_h0) >= Eps_small ) N = 1
+          If (str_to_upper(Lattice_type) == "SIERPINSKI") N = 3
+          If (N > 0) then
+            Allocate ( Obs_local(N) )
             Channel = "--"
-            Call Obser_Latt_Local_make(Obs_local(1), 1, Filename, Latt, Latt_unit, Channel, dtau)
+            Do I = 1,N
+               select case (I)
+               case (1)
+                  Filename = "SpinZ"
+               case (2)
+                  Filename = "Den"
+               case (3)
+                  Filename = "Docc"
+               end select
+               Call Obser_Latt_Local_make(Obs_local(I), 1, Filename, Latt, Latt_unit, Channel, dtau)
+            enddo
           endif
           ! Equal time correlators
           If ( N_FL == 2 ) Then
@@ -839,7 +859,7 @@
 
           Obs_scal(4)%Obs_vec(1)  =    Obs_scal(4)%Obs_vec(1) + (Zkin + Zpot)*ZP*ZS
 
-          If (abs(ham_h0) >= Eps_small ) then
+          If (allocated(Obs_local)) then
             ! Compute local observables.
             Do I = 1,Size(Obs_local,1)
                Obs_local(I)%N         =  Obs_local(I)%N + 1
@@ -850,6 +870,16 @@
                   I1 = Invlist(I,no_I)
                   Obs_Local(1)%Obs_Latt(I,1,no_I) = Obs_Local(1)%Obs_Latt(I,1,no_I)  + & 
                   &       (Grc(i1,i1,1)  -  Grc(i1,i1, dec))*ZP*ZS 
+                  If (Size(Obs_local,1) >= 3) then
+                     Zrho = cmplx(0.d0,0.d0, kind(0.D0))
+                     Do nf = 1,N_FL
+                        Zrho = Zrho + Grc(i1,i1,nf)
+                     enddo
+                     Obs_Local(2)%Obs_Latt(I,1,no_I) = Obs_Local(2)%Obs_Latt(I,1,no_I)  + &
+                     &       Zrho*dble(N_SUN)*ZP*ZS
+                     Obs_Local(3)%Obs_Latt(I,1,no_I) = Obs_Local(3)%Obs_Latt(I,1,no_I)  + &
+                     &       Grc(i1,i1,1)*Grc(i1,i1,dec)*ZP*ZS
+                  endif
                enddo
             Enddo
           endif

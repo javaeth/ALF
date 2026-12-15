@@ -34,7 +34,7 @@
 module Sierpinski_mod
   implicit none
   private
-  public :: Sierpinski_graph, Make_Sierpinski
+  public :: Sierpinski_graph, Make_Sierpinski, Sierpinski_N_A
 
   type Sierpinski_graph
      integer :: gen, M, N_A, N_bonds
@@ -45,6 +45,12 @@ module Sierpinski_mod
   end type Sierpinski_graph
 
 contains
+
+  !> Number of A (vertex) sites of generation gen; M = N_A + 3**gen.
+  pure integer function Sierpinski_N_A(gen)
+    integer, intent(in) :: gen
+    Sierpinski_N_A = (3**(gen+1) + 3)/2
+  end function Sierpinski_N_A
 
   subroutine Make_Sierpinski(gen, G)
     integer,                intent(in)  :: gen
