@@ -15,7 +15,7 @@ SRCS = Max_SAC.F90 \
 
 BINS= cov_scal.out cov_tau.out cov_tau_ph.out Max_SAC.out cov_eq.out cov_mut.out ana.out
 BINS_H5=ana_hdf5.out convert_scal.out convert_latt.out convert_local.out
-OBJS1=Predefined_Latt_mod.o ana_mod.o maxent_wrapper_mod.o
+OBJS1=Sierpinski_mod.o Predefined_Latt_mod.o ana_mod.o maxent_wrapper_mod.o
 
 # Dependency helper variables
 DEPSFILE := .deps.mk
@@ -31,7 +31,10 @@ cov_eq.o: Predefined_Latt_mod.o
 cov_tau_ph.o: cov_tau.F90
 	$(ALF_FC) -c -o $@ $(ALF_FLAGS_ANA) -DPartHole $<
 
-Predefined_Latt_mod.o: ../Prog/Predefined_Latt_mod.F90
+Sierpinski_mod.o: ../Prog/Sierpinski_mod.F90
+	$(ALF_FC) -c -o $@ $(ALF_FLAGS_ANA) $<
+
+Predefined_Latt_mod.o: ../Prog/Predefined_Latt_mod.F90 Sierpinski_mod.o
 	$(ALF_FC) -c -o $@ $(ALF_FLAGS_ANA) $<
 
 %.o: %.F90
@@ -44,7 +47,7 @@ $(DEPSFILE): $(SRCS) $(DEPSGEN)
 	python3 $(DEPSGEN) $(SRCS) > $(DEPSFILE)
 
 tidy: $(DEPSFILE)
-	rm -f $(OBJS) cov_tau_ph.o $(MODS) $(DEPSFILE) Predefined_Latt_mod.o predefined_lattices.mod
+	rm -f $(OBJS) cov_tau_ph.o $(MODS) $(DEPSFILE) Predefined_Latt_mod.o predefined_lattices.mod Sierpinski_mod.o sierpinski_mod.mod
 
 clean: tidy
 	rm -f $(BINS) $(BINS_H5)
