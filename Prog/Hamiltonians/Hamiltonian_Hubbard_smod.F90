@@ -478,11 +478,62 @@
 
           Integer :: N_part
           ! Use predefined stuctures or set your own Trial  wave function
+          If (str_to_upper(Lattice_type) == "SIERPINSKI") then
+             Call Ham_Trial_Sierpinski()
+             return
+          endif
           N_part = Ndim/2
           Call Predefined_TrialWaveFunction(Lattice_type ,Ndim,  List,Invlist,Latt, Latt_unit, &
                &                            N_part, N_FL,  WF_L, WF_R)
 
         end Subroutine Ham_Trial
+
+!--------------------------------------------------------------------
+!> @brief
+!> Trial wave function for the Sierpinski lattice: the U=0 Slater determinant
+!> in the Lieb sector N_up = N_A (flavor 1), N_dn = N_B (flavor 2), i.e.
+!> S_z = S = (N_A-N_B)/2. Both shells are closed: flavor 1 fills the negative
+!> and zero-energy levels, flavor 2 only the negative ones.
+!--------------------------------------------------------------------
+        Subroutine Ham_Trial_Sierpinski()
+
+          Use Sierpinski_mod
+          Implicit none
+
+          Type(Sierpinski_graph) :: G
+          Type(Operator), dimension(:,:), allocatable :: Op_tmp
+          Type(Hopping_Matrix_type), allocatable      :: Hop_tmp(:)
+          Real (Kind=Kind(0.d0)) :: T_vec(N_FL), Chem_vec(N_FL), Phi_vec(N_FL)
+          Integer                :: N_Phi_vec(N_FL), N_part_fl(2), nf, Np
+
+          If (.not. Mz .or. N_FL /= 2) then
+             Write(error_unit,*) 'Sierpinski projective runs need Mz = .T. (N_FL = 2): N_up /= N_dn.'
+             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+          endif
+          Call Make_Sierpinski(L1, G)
+          N_part_fl = [G%N_A, G%M - G%N_A]   ! larger sector in flavor 1
+
+          T_vec = 1.d0;  Chem_vec = 0.d0;  Phi_vec = 0.d0;  N_Phi_vec = 0
+          Call Set_Default_hopping_parameters_Sierpinski(Hop_tmp, T_vec, Chem_vec, Phi_vec, &
+               &                                         Phi_vec, N_Phi_vec, N_FL, L1, Latt_unit)
+          Call Predefined_Hoppings_set_OPT(Hop_tmp, List, Invlist, Latt, Latt_unit, 1.d0, .false., .false., Op_tmp)
+
+          Allocate (WF_L(N_FL), WF_R(N_FL))
+          do nf = 1, N_FL
+             Np = N_part_fl(nf)
+             Call WF_alloc(WF_L(nf), Ndim, Np)
+             Call WF_alloc(WF_R(nf), Ndim, Np)
+             Call Diag(Op_tmp(1,nf)%O, Op_tmp(1,nf)%U, Op_tmp(1,nf)%E)
+             WF_L(nf)%P = Op_tmp(1,nf)%U(:, 1:Np)
+             WF_R(nf)%P = Op_tmp(1,nf)%U(:, 1:Np)
+             WF_L(nf)%Degen = Op_tmp(1,nf)%E(Np+1) - Op_tmp(1,nf)%E(Np)
+             WF_R(nf)%Degen = WF_L(nf)%Degen
+             Call Op_clear(Op_tmp(1,nf), Ndim)
+          enddo
+          Deallocate (Op_tmp)
+          Call Predefined_hoppings_clear(Hop_tmp)
+
+        end Subroutine Ham_Trial_Sierpinski
 
 !--------------------------------------------------------------------
 !> @author
