@@ -37,6 +37,10 @@ ham_h0 = 0.0
 | `sierpinski_ed.py` | Exact ground state in a fixed $(N_\uparrow,N_\downarrow)$ sector (gen 1). `python3 sierpinski_ed.py 1 4.0` |
 | `sierpinski_analysis.py` | `python3 sierpinski_analysis.py RUN_DIR`: jackknife $m_A$, $m_B$, $n_A$, $n_B$, $D$, $\langle\mathbf S_{\rm tot}^2\rangle$ and the staggered structure factor. Also writes `cm_r.dat` with the radial $c_m(r)$. |
 
+## Benchmark against the paper
+
+`benchmark_gen2/REPORT.md` compares gen-2 ground-state runs with the paper's Figs. 22, 23 and 25: m_A, m_B, D and M_sg against U.
+
 ## Checks done
 
 | Check | ALF | Reference |
