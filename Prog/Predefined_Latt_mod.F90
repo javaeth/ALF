@@ -45,6 +45,7 @@
       use runtime_error_mod
       Use Lattices_v3
       Use files_mod
+      Use Sierpinski_mod
       use iso_fortran_env, only: output_unit, error_unit
       Implicit none
 
@@ -110,6 +111,7 @@
         Type(Lattice), Intent(Out)                         :: Latt
         Real (Kind=Kind(0.d0))  :: A1_p(2), a2_p(2), L1_p(2), L2_p(2)
         Integer :: I, nc, no,n
+        Type(Sierpinski_graph) :: G
 
         select case (str_to_upper(Lattice_type))
         case("SQUARE")
@@ -238,6 +240,25 @@
            L1_p    =  dble(L1) * (a1_p - a2_p)/2.d0
            L2_p    =  dble(L2) * (a1_p + a2_p)/2.d0
            Call Make_Lattice( L1_p, L2_p, a1_p,  a2_p, Latt )
+        case("SIERPINSKI")
+           ! Decorated Sierpinski gasket, L1 = generation, L2 ignored.
+           ! The whole cluster is one unit cell (Latt%N = 1, every site an orbital),
+           ! so all bonds are intra-cell and the boundaries are open.
+           If (L1 < 1) then
+              Write(error_unit,*) 'Sierpinski: L1 is the generation and must be >= 1.'
+              CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
+           endif
+           Call Make_Sierpinski(L1, G)
+           Latt_Unit%Norb    = G%M
+           Latt_Unit%N_coord = 3
+           Allocate (Latt_Unit%Orb_pos_p(G%M,2))
+           Latt_Unit%Orb_pos_p = G%pos
+           ! A single cell larger than the cluster (cluster side = sqrt(3)*2**L1).
+           a1_p(1) = 2.d0*sqrt(3.d0)*2.d0**L1 ; a1_p(2) = 0.d0
+           a2_p(1) =      sqrt(3.d0)*2.d0**L1 ; a2_p(2) = 3.d0*2.d0**L1
+           L1_p    = a1_p
+           L2_p    = a2_p
+           Call Make_Lattice( L1_p, L2_p, a1_p, a2_p, Latt )
         case default
            Write(error_unit,*) "Predefined_Latt: Lattice not yet implemented!"
            CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
