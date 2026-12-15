@@ -845,7 +845,8 @@ Module Global_mod
         Endif
 
         if (Projector) then
-           N_part=udvst(1,1)%N_part
+           ! N_part may differ between flavors: size TP for the largest one.
+           N_part=maxval(udvl(:)%N_part)
            N_size=udvl(1)%ndim
            Det_vec = 0.d0
            Allocate (TP(N_part,N_part), ipiv(N_part))
