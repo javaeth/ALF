@@ -29,19 +29,29 @@
 !> (3**(gen+1) bonds, all of length 1). The lattice is bipartite.
 !> fam(nb) = 1,2,3 is the direction centre -> corner. A vertex is corner d of
 !> at most one triangle, so the bonds of one family commute (checkerboard).
+!>
+!> Also the Sierpinski carpet of generation gen (Make_Sierpinski_carpet):
+!> site (x,y) of a 3**gen x 3**gen square grid is removed if, at some base-3
+!> digit k, x_k = y_k = 1.
+!>   * dual (site) carpet: the 8**gen surviving sites (centres of the kept squares)
+!>   * vertex carpet:      the corners of the kept squares, (3**gen+1)**2 grid
+!> Nearest-neighbour bonds of the square lattice, length 1. Bipartite with
+!> sublattice A = (x+y) even, sites 1..N_A, then B; each in row-major order
+!> (y outer, x inner). bond(nb,:) = (A site, B site). Four commuting families:
+!> fam = 1,2 x-bonds starting at even/odd x, fam = 3,4 y-bonds at even/odd y.
 !--------------------------------------------------------------------
 
 module Sierpinski_mod
   implicit none
   private
-  public :: Sierpinski_graph, Make_Sierpinski, Sierpinski_N_A
+  public :: Sierpinski_graph, Make_Sierpinski, Sierpinski_N_A, Make_Sierpinski_carpet
 
   type Sierpinski_graph
      integer :: gen, M, N_A, N_bonds
      real(kind=kind(0.d0)), allocatable :: pos(:,:)    ! pos(M,2); bond length = 1
      integer,               allocatable :: bond(:,:)   ! bond(N_bonds,2) = (centre, vertex)
-     integer,               allocatable :: fam(:)      ! 1..3 = bond direction
-     integer,               allocatable :: sublat(:)   ! 1 = A (vertex), 2 = B (centre)
+     integer,               allocatable :: fam(:)      ! checkerboard family (gasket 1..3, carpet 1..4)
+     integer,               allocatable :: sublat(:)   ! 1 = A, 2 = B
   end type Sierpinski_graph
 
 contains
@@ -106,5 +116,111 @@ contains
        enddo
     enddo
   end subroutine Make_Sierpinski
+
+  !> .true. if square (x,y), 0 <= x,y < 3**gen, survives in the carpet of generation gen.
+  pure logical function Carpet_keep(x, y, gen)
+    integer, intent(in) :: x, y, gen
+    integer :: a, b, k
+    a = x;  b = y;  Carpet_keep = .true.
+    do k = 1, gen
+       if (mod(a,3) == 1 .and. mod(b,3) == 1) then
+          Carpet_keep = .false.
+          return
+       endif
+       a = a/3;  b = b/3
+    enddo
+  end function Carpet_keep
+
+  !> Sierpinski carpet of generation gen; vertex = .false.: dual (site) carpet,
+  !> vertex = .true.: corners of the kept squares. See the module header.
+  subroutine Make_Sierpinski_carpet(gen, vertex, G)
+    integer,                intent(in)  :: gen
+    logical,                intent(in)  :: vertex
+    type(Sierpinski_graph), intent(out) :: G
+    logical, allocatable :: inside(:,:)
+    integer, allocatable :: id(:,:)
+    integer :: n, L, x, y, s, nb, pass
+
+    n = 3**gen
+    if (vertex) then
+       L = n + 1
+       allocate(inside(0:L-1, 0:L-1));  inside = .false.
+       do y = 0, n-1
+          do x = 0, n-1
+             if (Carpet_keep(x, y, gen)) inside(x:x+1, y:y+1) = .true.
+          enddo
+       enddo
+    else
+       L = n
+       allocate(inside(0:L-1, 0:L-1))
+       do y = 0, n-1
+          do x = 0, n-1
+             inside(x,y) = Carpet_keep(x, y, gen)
+          enddo
+       enddo
+    endif
+
+    ! Sites: sublattice A ((x+y) even) first, then B, row-major
+    allocate(id(0:L-1, 0:L-1));  id = 0
+    G%M = 0;  G%N_A = 0
+    do s = 0, 1
+       do y = 0, L-1
+          do x = 0, L-1
+             if (inside(x,y) .and. mod(x+y,2) == s) then
+                G%M = G%M + 1;  id(x,y) = G%M
+             endif
+          enddo
+       enddo
+       if (s == 0) G%N_A = G%M
+    enddo
+
+    G%gen = gen
+    allocate(G%pos(G%M,2), G%sublat(G%M))
+    G%sublat(1:G%N_A) = 1;  G%sublat(G%N_A+1:) = 2
+    do y = 0, L-1
+       do x = 0, L-1
+          if (id(x,y) > 0) G%pos(id(x,y),:) = [dble(x), dble(y)]
+       enddo
+    enddo
+
+    ! Bonds: pass 1 counts, pass 2 stores
+    do pass = 1, 2
+       nb = 0
+       do y = 0, L-1
+          do x = 0, L-1
+             if (id(x,y) == 0) cycle
+             if (x+1 <= L-1) then
+                if (id(x+1,y) > 0) then
+                   nb = nb + 1
+                   if (pass == 2) call add_bond(nb, id(x,y), id(x+1,y), 1 + mod(x,2))
+                endif
+             endif
+             if (y+1 <= L-1) then
+                if (id(x,y+1) > 0) then
+                   nb = nb + 1
+                   if (pass == 2) call add_bond(nb, id(x,y), id(x,y+1), 3 + mod(y,2))
+                endif
+             endif
+          enddo
+       enddo
+       if (pass == 1) then
+          G%N_bonds = nb
+          allocate(G%bond(nb,2), G%fam(nb))
+       endif
+    enddo
+
+  contains
+
+    subroutine add_bond(nb, i, j, f)
+      integer, intent(in) :: nb, i, j, f
+      if (G%sublat(i) == 1) then
+         G%bond(nb,:) = [i, j]
+      else
+         G%bond(nb,:) = [j, i]
+      endif
+      G%fam(nb) = f
+    end subroutine add_bond
+
+  end subroutine Make_Sierpinski_carpet
 
 end module Sierpinski_mod
