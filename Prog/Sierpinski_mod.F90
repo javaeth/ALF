@@ -44,7 +44,8 @@
 module Sierpinski_mod
   implicit none
   private
-  public :: Sierpinski_graph, Make_Sierpinski, Sierpinski_N_A, Make_Sierpinski_carpet
+  public :: Sierpinski_graph, Make_Sierpinski, Sierpinski_N_A, Make_Sierpinski_carpet, &
+       &    Make_Sierpinski_lattice, Is_Sierpinski_lattice
 
   type Sierpinski_graph
      integer :: gen, M, N_A, N_bonds
@@ -116,6 +117,30 @@ contains
        enddo
     enddo
   end subroutine Make_Sierpinski
+
+  !> .true. for the Lattice_type names (upper case) of this module.
+  pure logical function Is_Sierpinski_lattice(name)
+    character(len=*), intent(in) :: name
+    Is_Sierpinski_lattice = name == "SIERPINSKI" .or. name == "SIERPINSKI_CARPET" &
+         &                  .or. name == "SIERPINSKI_CARPET_VERTEX"
+  end function Is_Sierpinski_lattice
+
+  !> Graph of Lattice_type name (upper case) and generation gen.
+  subroutine Make_Sierpinski_lattice(name, gen, G)
+    character(len=*),       intent(in)  :: name
+    integer,                intent(in)  :: gen
+    type(Sierpinski_graph), intent(out) :: G
+    select case (name)
+    case ("SIERPINSKI")
+       call Make_Sierpinski(gen, G)
+    case ("SIERPINSKI_CARPET")
+       call Make_Sierpinski_carpet(gen, .false., G)
+    case ("SIERPINSKI_CARPET_VERTEX")
+       call Make_Sierpinski_carpet(gen, .true., G)
+    case default
+       error stop 'Make_Sierpinski_lattice: unknown lattice type'
+    end select
+  end subroutine Make_Sierpinski_lattice
 
   !> .true. if square (x,y), 0 <= x,y < 3**gen, survives in the carpet of generation gen.
   pure logical function Carpet_keep(x, y, gen)

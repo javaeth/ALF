@@ -259,6 +259,27 @@
            L1_p    = a1_p
            L2_p    = a2_p
            Call Make_Lattice( L1_p, L2_p, a1_p, a2_p, Latt )
+        case("SIERPINSKI_CARPET", "SIERPINSKI_CARPET_VERTEX")
+           ! Sierpinski carpet (dual/site or vertex version), L1 = generation, L2 ignored.
+           ! As for the gasket: one unit cell holding the whole open cluster.
+           If (L1 < 1) then
+              Write(error_unit,*) 'Sierpinski carpet: L1 is the generation and must be >= 1.'
+              CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
+           endif
+           If (L1 > 4) then
+              Write(error_unit,*) 'Sierpinski carpet: warning, generation ', L1, ' has more than 30000 sites.'
+           endif
+           Call Make_Sierpinski_carpet(L1, str_to_upper(Lattice_type) == "SIERPINSKI_CARPET_VERTEX", G)
+           Latt_Unit%Norb    = G%M
+           Latt_Unit%N_coord = 2
+           Allocate (Latt_Unit%Orb_pos_p(G%M,2))
+           Latt_Unit%Orb_pos_p = G%pos
+           ! A single square cell larger than the cluster (cluster side <= 3**L1).
+           a1_p(1) = 2.d0*3.d0**L1 ; a1_p(2) = 0.d0
+           a2_p(1) = 0.d0          ; a2_p(2) = 2.d0*3.d0**L1
+           L1_p    = a1_p
+           L2_p    = a2_p
+           Call Make_Lattice( L1_p, L2_p, a1_p, a2_p, Latt )
         case default
            Write(error_unit,*) "Predefined_Latt: Lattice not yet implemented!"
            CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)

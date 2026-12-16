@@ -911,17 +911,19 @@
 !> ALF-project
 !
 !> @brief
-!> Default hopping for the decorated Sierpinski gasket of generation Gen
-!> (Lattice_type = "Sierpinski", Gen = L1). Nearest-neighbour hopping Ham_T
-!> on the centre-corner bonds and chemical potential Ham_Chem. The whole
-!> cluster is one unit cell, so all bonds are intra-cell (open boundaries)
-!> and fluxes or twists are not supported.
-!> Checkerboard: three families, one per bond direction.
+!> Default hopping for the Sierpinski lattices of generation Gen
+!> (Gen = L1): the decorated gasket (Lattice_type = "Sierpinski") and the
+!> carpets ("Sierpinski_carpet", "Sierpinski_carpet_vertex"). Nearest-neighbour
+!> hopping Ham_T on the bonds of the graph and chemical potential Ham_Chem.
+!> The whole cluster is one unit cell, so all bonds are intra-cell (open
+!> boundaries) and fluxes or twists are not supported.
+!> Checkerboard: the commuting bond families of the graph (gasket 3, carpet 4).
 !
 !--------------------------------------------------------------------
       Subroutine Set_Default_hopping_parameters_Sierpinski(this, Ham_T_vec, Ham_Chem_vec, Phi_X_vec, &
-           &                                               Phi_Y_vec, N_Phi_vec, N_FL, Gen, Latt_unit)
+           &                                               Phi_Y_vec, N_Phi_vec, N_FL, Gen, Latt_unit, Lattice_type)
 
+        Use files_mod, only: str_to_upper
         Implicit none
 
         type (Hopping_Matrix_type), allocatable            :: this(:)
@@ -929,17 +931,18 @@
         Integer, Intent(IN),Dimension(:)                  :: N_Phi_vec
         Integer, Intent(IN)                               :: N_FL, Gen
         Type(Unit_cell),Intent(in)                        :: Latt_unit
+        Character (len=*), Intent(IN)                     :: Lattice_type
 
         ! Local
         Type(Sierpinski_graph) :: G
-        Integer :: nf, nb, f
+        Integer :: nf, nb, f, n_fam
 
         If ( any(N_Phi_vec /= 0) .or. any(Phi_X_vec /= 0.d0) .or. any(Phi_Y_vec /= 0.d0) ) then
            Write(error_unit,*) 'Sierpinski lattice: N_Phi, Phi_X and Phi_Y must be zero (open cluster).'
            CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
         endif
 
-        Call Make_Sierpinski(Gen, G)
+        Call Make_Sierpinski_lattice(str_to_upper(Lattice_type), Gen, G)
         If ( G%M /= Latt_unit%Norb ) then
            Write(error_unit,*) 'Sierpinski lattice: Norb does not match the generation.'
            CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
@@ -962,9 +965,15 @@
            this(nf)%Bulk  = .true.
         enddo
 
-        ! Set Checkerboard: three families of 3**Gen commuting bonds
-        this(1)%N_FAM = 3
-        Allocate (this(1)%L_Fam(3), this(1)%Prop_Fam(3), this(1)%List_Fam(3, G%N_bonds/3, 2))
+        ! Set Checkerboard: one family per value of G%fam (bonds of a family commute)
+        n_fam = maxval(G%fam)
+        this(1)%N_FAM = n_fam
+        Allocate (this(1)%L_Fam(n_fam), this(1)%Prop_Fam(n_fam))
+        do f = 1, n_fam
+           this(1)%L_Fam(f) = count(G%fam == f)
+        enddo
+        Allocate (this(1)%List_Fam(n_fam, maxval(this(1)%L_Fam), 2))
+        this(1)%List_Fam = 0
         this(1)%L_Fam    = 0
         this(1)%Prop_Fam = 1.d0
         do nb = 1, G%N_bonds

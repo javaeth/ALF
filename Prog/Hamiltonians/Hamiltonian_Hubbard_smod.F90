@@ -453,9 +453,9 @@
              Call  Set_Default_hopping_parameters_Bilayer_honeycomb(Hopping_Matrix,Ham_T_vec,Ham_T2_vec,Ham_Tperp_vec, Ham_Chem_vec, &
                   &                                                 Phi_X_vec, Phi_Y_vec, Bulk,  N_Phi_vec, N_FL,&
                   &                                                 List, Invlist, Latt, Latt_unit )
-          Case ("SIERPINSKI")
+          Case ("SIERPINSKI", "SIERPINSKI_CARPET", "SIERPINSKI_CARPET_VERTEX")
              Call  Set_Default_hopping_parameters_Sierpinski(Hopping_Matrix, Ham_T_vec, Ham_Chem_vec, Phi_X_vec, &
-                  &                                          Phi_Y_vec, N_Phi_vec, N_FL, L1, Latt_unit )
+                  &                                          Phi_Y_vec, N_Phi_vec, N_FL, L1, Latt_unit, Lattice_type )
           Case Default 
              Write(error_unit,*) 'Your lattice is not supported for the Hubbard model. '
              CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
@@ -556,7 +556,7 @@
           ! Free hopping matrix (non-checkerboard: one dense operator, Op%P = 1..Ndim)
           T_vec = 1.d0;  Chem_vec = 0.d0;  Phi_vec = 0.d0;  N_Phi_vec = 0
           Call Set_Default_hopping_parameters_Sierpinski(Hop_tmp, T_vec, Chem_vec, Phi_vec, &
-               &                                         Phi_vec, N_Phi_vec, N_FL, L1, Latt_unit)
+               &                                         Phi_vec, N_Phi_vec, N_FL, L1, Latt_unit, Lattice_type)
           Call Predefined_Hoppings_set_OPT(Hop_tmp, List, Invlist, Latt, Latt_unit, 1.d0, .false., .false., Op_tmp)
 
           Allocate (H0(Ndim,Ndim,N_FL), H(Ndim,Ndim), U_hf(Ndim,Ndim,N_FL), E_hf(Ndim,N_FL))
