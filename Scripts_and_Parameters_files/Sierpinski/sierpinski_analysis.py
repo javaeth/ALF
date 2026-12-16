@@ -1,9 +1,11 @@
-"""Post-process an ALF Hubbard run on the Sierpinski lattice.
+"""Post-process an ALF Hubbard run on a Sierpinski lattice (gasket or carpet).
 
     python3 sierpinski_analysis.py RUN_DIR
 
-Reads the raw bins (SpinZ_eq, SpinT_eq, SpinZ_local, Den_local, Docc_local)
-and the generation from RUN_DIR/info, and prints jackknife estimates of
+Reads the raw bins (SpinZ_eq, SpinT_eq, SpinZ_local, Den_local, Docc_local),
+the generation from RUN_DIR/info and Lattice_type from RUN_DIR/parameters
+("Sierpinski", "Sierpinski_carpet" or "Sierpinski_carpet_vertex"), and
+prints jackknife estimates of
 
   m_A, m_B     sublattice averages of m_i = <n_up - n_dn>_i
   n_A, n_B     sublattice averages of n_i
@@ -22,6 +24,25 @@ import sys
 from pathlib import Path
 import numpy as np
 from sierpinski import sierpinski
+from sierpinski_carpet import carpet
+
+
+def lattice_type(run):
+    """Lattice_type from RUN_DIR/parameters, upper case (default: the gasket)."""
+    m = re.search(r"^\s*Lattice_type\s*=\s*[\"']([^\"']+)[\"']",
+                  (Path(run) / "parameters").read_text(), re.I | re.M)
+    return m.group(1).upper() if m else "SIERPINSKI"
+
+
+def geometry(kind, gen):
+    """pos (M,2) and N_A in ALF's site order."""
+    if kind == "SIERPINSKI":
+        pos, _, _, n_a = sierpinski(gen)
+    elif kind in ("SIERPINSKI_CARPET", "SIERPINSKI_CARPET_VERTEX"):
+        pos, _, _, n_a = carpet(gen, vertex=kind.endswith("VERTEX"))
+    else:
+        raise ValueError(f"not a Sierpinski lattice: {kind}")
+    return pos, n_a
 
 
 def _c(line):
@@ -73,11 +94,12 @@ def jackknife(f, signs, *data):
 def main(run):
     run = Path(run)
     gen = int(re.search(r"Generation\s*:\s*(\d+)", (run / "info").read_text()).group(1))
-    pos, _, _, n_a = sierpinski(gen)
+    kind = lattice_type(run)
+    pos, n_a = geometry(kind, gen)
     M = len(pos)
     eps = np.where(np.arange(M) < n_a, 1.0, -1.0)
     S = (2 * n_a - M) / 2
-    print(f"generation {gen}: M = {M}, N_A = {n_a}, N_B = {M - n_a}, Lieb S(S+1) = {S*(S+1):g}")
+    print(f"{kind} generation {gen}: M = {M}, N_A = {n_a}, N_B = {M - n_a}, Lieb S(S+1) = {S*(S+1):g}")
 
     loc = {name: read_local_bins(run / f"{name}_local") for name in ("SpinZ", "Den", "Docc")}
     sgn = loc["SpinZ"][0]

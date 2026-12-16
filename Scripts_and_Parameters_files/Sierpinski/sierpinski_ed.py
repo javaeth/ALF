@@ -1,11 +1,13 @@
-"""Exact ground state of the Hubbard model on the Sierpinski gasket in a
-fixed (N_up, N_dn) sector, for comparison with projective ALF runs.
+"""Exact ground state of the Hubbard model on the Sierpinski gasket or carpet
+in a fixed (N_up, N_dn) sector, for comparison with projective ALF runs.
 
-    python3 sierpinski_ed.py GEN U [N_UP N_DN]
+    python3 sierpinski_ed.py GEN U [N_UP N_DN] [--carpet | --vertex]
 
-Default sector: the Lieb sector N_up = N_A, N_dn = N_B used by ALF's
-Sierpinski trial wave function. Only numpy is needed; gen 1 (9 sites) is
-instantaneous, gen 2 (24 sites) is out of reach.
+--carpet: dual Sierpinski carpet (gen 1: 8 sites), --vertex: vertex carpet
+(gen 1: 16 sites, too large here). Default sector: the Lieb sector
+N_up = N_A, N_dn = N_B used by ALF's Sierpinski trial wave function (half
+filling on the carpets). Only numpy is needed; gen 1 of the gasket (9 sites)
+and of the dual carpet (8 sites) is instantaneous, gen 2 is out of reach.
 Prints E, Kin, Pot = U sum_i <n_up n_dn>, the double occupancy D = Pot/(U M)
 and the local magnetization m_i = <n_up - n_dn>_i.
 """
@@ -13,6 +15,17 @@ import sys
 from itertools import combinations
 import numpy as np
 from sierpinski import sierpinski, hopping_matrix
+import sierpinski_carpet
+
+
+def lattice(gen, kind):
+    """pos, N_A and the hopping matrix of the gasket, 'carpet' or 'vertex'."""
+    if kind == "gasket":
+        pos, _, _, n_a = sierpinski(gen)
+        return pos, n_a, hopping_matrix(gen)
+    vertex = kind == "vertex"
+    pos, _, _, n_a = sierpinski_carpet.carpet(gen, vertex)
+    return pos, n_a, sierpinski_carpet.hopping_matrix(gen, vertex)
 
 
 def basis(M, N):
@@ -68,12 +81,12 @@ def lanczos_ground_state(matvec, dim, n_iter=200, seed=1):
     return e[0], psi / np.linalg.norm(psi)
 
 
-def ground_state(gen, U, n_up=None, n_dn=None, t=1.0):
-    pos, _, _, n_a = sierpinski(gen)
+def ground_state(gen, U, n_up=None, n_dn=None, t=1.0, kind="gasket"):
+    pos, n_a, H1 = lattice(gen, kind)
+    H1 = t * H1
     M = len(pos)
     n_up = n_a if n_up is None else n_up
     n_dn = M - n_a if n_dn is None else n_dn
-    H1 = hopping_matrix(gen, t)
     su, sd = basis(M, n_up), basis(M, n_dn)
     Tu, Td = one_spin_hopping(H1, su), one_spin_hopping(H1, sd)
     nu, nd = occupations(su, M), occupations(sd, M)
@@ -93,9 +106,12 @@ def ground_state(gen, U, n_up=None, n_dn=None, t=1.0):
 
 
 if __name__ == "__main__":
-    gen, U = int(sys.argv[1]), float(sys.argv[2])
-    args = [int(a) for a in sys.argv[3:5]] or [None, None]
-    r = ground_state(gen, U, *args)
+    flags = [a for a in sys.argv[1:] if a.startswith("--")]
+    argv = [a for a in sys.argv[1:] if not a.startswith("--")]
+    kind = {"--carpet": "carpet", "--vertex": "vertex"}.get(flags[0], "gasket") if flags else "gasket"
+    gen, U = int(argv[0]), float(argv[1])
+    args = [int(a) for a in argv[2:4]] or [None, None]
+    r = ground_state(gen, U, *args, kind=kind)
     print(f"E = {r['E']:.8f}  Kin = {r['Kin']:.8f}  Pot = {r['Pot']:.8f}  D = {r['D']:.8f}")
     print("m_i (A sites first):", np.array2string(r["m"], precision=5))
     print(f"m_A = {r['m'][:r['N_A']].mean():.5f}  m_B = {r['m'][r['N_A']:].mean():.5f}")
