@@ -66,6 +66,7 @@ I computed these with the scratch script in section 6:
 Every `str_to_upper(Lattice_type) == "SIERPINSKI"` test (info output, hopping dispatch, trial, local observables, pair correlation) must also cover the carpet. Add one logical helper, `Is_fractal_cluster()`, that is true for the three types, and use it for the observable and pair-correlation blocks. Keep the gasket-only parts (Lieb spin $S=(N_A-N_B)/2$, `Sierpinski_N_A`) behind the gasket test. For the carpet, write $N_A=N_B=M/2$ and $S=0$ to `info`.
 
 ### Step 5: trial wave function for `Projector = .T.`
+*Implemented: option 1 only. `Mz = .F.` projective runs at half filling stop with the open-shell error. Use `N_part_Sierp` for a closed-shell filling, or run at finite temperature.*
 The U=0 half-filled shell is open (section 2), so a plain U=0 trial is degenerate. Options, in order of preference:
 1. **Reuse the existing self-consistent HF trial** (`ham_U_trial > 0`) with a **Néel / staggered seed** and $N_\uparrow=N_\downarrow=M/2$. The antiferromagnetic HF state lifts the zero-mode degeneracy and is unique for any $U_{\rm trial}>0$. This needs `Mz = .T.`. Check that the HF gap at $M/2$ is clearly nonzero, and stop with an error if it is not.
 2. For `Mz = .F.` and the SU(2) symmetric trial: use U=0 with a tiny bond-dependent hopping perturbation $t\to t(1+\epsilon\,\delta_{\rm fam})$ that splits the zero modes. Report the resulting gap in `info`. This is only acceptable if the gap is $\gg 1/\Theta$. Otherwise refuse projective mode for this case.

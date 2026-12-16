@@ -34,8 +34,9 @@ ham_h0 = 0.0
 | Script | Purpose |
 |---|---|
 | `sierpinski.py` | Lattice generator with the same numbering as `Prog/Sierpinski_mod.F90`. `python3 sierpinski.py GEN BETA` prints the U=0 reference energies. |
-| `sierpinski_ed.py` | Exact ground state in a fixed $(N_\uparrow,N_\downarrow)$ sector (gen 1). `python3 sierpinski_ed.py 1 4.0` |
-| `sierpinski_analysis.py` | `python3 sierpinski_analysis.py RUN_DIR`: jackknife $m_A$, $m_B$, $n_A$, $n_B$, $D$, $\langle\mathbf S_{\rm tot}^2\rangle$ and the staggered structure factor. Also writes `cm_r.dat` with the radial $c_m(r)$. |
+| `sierpinski_carpet.py` | Carpet generator with the same numbering as `Make_Sierpinski_carpet`. `python3 sierpinski_carpet.py GEN BETA [vertex]` prints the U=0 reference energies. |
+| `sierpinski_ed.py` | Exact ground state in a fixed $(N_\uparrow,N_\downarrow)$ sector (gen 1). `python3 sierpinski_ed.py 1 4.0 [--carpet]` |
+| `sierpinski_analysis.py` | `python3 sierpinski_analysis.py RUN_DIR` (gasket or carpet, read from `RUN_DIR/parameters`): jackknife $m_A$, $m_B$, $n_A$, $n_B$, $D$, $\langle\mathbf S_{\rm tot}^2\rangle$ and the staggered structure factor. Also writes `cm_r.dat` with the radial $c_m(r)$. |
 
 ## Benchmark against the paper
 
@@ -53,3 +54,43 @@ ham_h0 = 0.0
 | gen 2, U=4, projective: average sign | 1 | |
 
 At finite T and large β, the total $S_z$ of the Lieb multiplet decorrelates slowly under local updates. Single-site $\langle m_i\rangle$, which is zero exactly, can then come out nonzero. Use rotation-invariant quantities such as `SpinT` and $\langle\mathbf S_{\rm tot}^2\rangle$, or long runs.
+
+# Hubbard model on the Sierpinski carpet
+
+Two lattice versions of the Sierpinski carpet (Hausdorff dimension $\ln 8/\ln 3\approx1.893$) are available in the Hubbard model. The plan and literature are in `SIERPINSKI_CARPET_PLAN.md`.
+
+* `Lattice_type = "Sierpinski_carpet"`: the dual (site) carpet. It keeps the sites $(x,y)$ of a $3^n\times3^n$ square lattice for which no base-3 digit has $x_k=y_k=1$. $M=8^n$: 8, 64, 512, 4096.
+* `Lattice_type = "Sierpinski_carpet_vertex"`: the corners of the kept squares. $M$ = 16, 96, 688, 5280.
+* `L1` is the generation, and `L2` is ignored. As for the gasket, the whole cluster is one unit cell with open boundaries. Hopping is nearest-neighbour on the square lattice, with bond length 1.
+* Sites `1..N_A` are sublattice A, $(x+y)$ even, and the rest are B. Each sublattice is in row-major order. Both versions have $N_A=N_B$, so there is no Lieb ferrimagnet, and $S=0$.
+* `Checkerboard = .T.` uses four commuting families: x-bonds at even or odd $x$, and y-bonds at even or odd $y$.
+* `ham_chem = 0` is half filling, which is sign-free.
+* `Projector = .T.` needs `Mz = .T.` and `ham_U_trial > 0`. The U=0 spectrum has zero modes (dual: 2, 4, 20; vertex: 4, 8, 16 for $n=1,2,3$), so the half-filled U=0 determinant is degenerate, and `ham_U_trial = 0` stops with an open-shell error. The HF trial starts from a Néel seed. It breaks spin symmetry, so `Theta` must be large compared with the inverse spin gap. Check `SpinT` / $\langle\mathbf S_{\rm tot}^2\rangle\to0$.
+* The observables are the same as on the gasket: `SpinZ/Den/Docc_local`, full $M\times M$ `*_eq` matrices, and `Pair_eq`. `sierpinski_analysis.py` reads the lattice type from `RUN_DIR/parameters`.
+
+```
+&VAR_lattice
+L1 = 2, L2 = 1
+Lattice_type = "Sierpinski_carpet"     ! or "Sierpinski_carpet_vertex"
+Model = "Hubbard"
+/
+&VAR_Hubbard
+ham_T = 1.0, ham_chem = 0.0, ham_U = 4.0
+Mz = .T., Continuous = .F.
+ham_U_trial = 2.0                      ! projective runs only
+/
+```
+
+## Carpet checks done
+
+| Check | ALF | Reference |
+|---|---|---|
+| Sites, bonds, degrees and family sizes for $n=1..4$, both versions | identical | `sierpinski_carpet.py` |
+| dual gen 2, U=0, β=2, finite T, no checkerboard: Kin | −80.887994 | −80.887994 (exact) |
+| same, checkerboard, Δτ = 0.05 / 0.025: Kin − exact | −2.47e−3 / −0.62e−3 | ∝ Δτ² (ratio 3.98); vertex gen 2: ratio 3.97 |
+| dual gen 2, U=0, projective, Θ=20, `ham_U_trial = 1`: E | −89.77553007 | −89.77553007 (exact) |
+| dual gen 1 (8 sites), U=4, projective, Θ=20, Δτ=0.05: E / Kin / Pot | −4.584(21) / −7.626(28) / 3.042(12) | −4.6035 / −7.6412 / 3.0376 (ED) |
+| same run: $D$ | 0.0951(4) | 0.0949 (ED) |
+| same, Θ=10: Pot | 3.062(10) | 3.0376. Θ is too short for the spin gap 0.30, because the HF trial carries a triplet admixture. |
+| HF trial: dual gen 3, vertex gen 2, `ham_U_trial = 1` | converges, $m_A=-m_B=0.110$ / $0.162$ | |
+| gasket gen 1/2 rerun after the change | unchanged within errors | README table above |
