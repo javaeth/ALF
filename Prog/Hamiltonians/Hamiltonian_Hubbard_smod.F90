@@ -128,6 +128,7 @@
       Use Observables
       Use Fields_mod
       Use Predefined_Hoppings
+      Use Sierpinski_mod, only: Is_Sierpinski_lattice
       Use LRC_Mod
       Use Natural_Constants, only: Eps_small
 
@@ -185,7 +186,7 @@
       real(Kind=Kind(0.d0)) :: ham_h0     = 0.d0     ! Pinning field strength. Local magnetic field on site i=0, orbital=1
       logical               :: Mz         = .true.   ! When true, sets the M_z-Hubbard model: Nf=2, demands that N_sun is even, HS field couples to the z-component of magnetization; otherwise, HS field couples to the density
       logical               :: Continuous = .false.  ! Uses (T: continuous; F: discrete) HS transformation
-      real(Kind=Kind(0.d0)) :: ham_U_trial = 0.d0    ! Sierpinski projective: U of the self-consistent Hartree-Fock trial wave function (0: U=0 Slater determinant)
+      real(Kind=Kind(0.d0)) :: ham_U_trial = 0.d0    ! Sierpinski projective: U of the self-consistent Hartree-Fock trial wave function (0: U=0 Slater determinant; carpets need > 0)
       Integer               :: N_part_Sierp = 0      ! Sierpinski projective, Mz = .F.: particles per spin (0: N_A, flat band full)
       !#PARAMETERS END#
 
@@ -221,9 +222,10 @@
 #if defined (MPI) || defined(TEMPERING)
           Use mpi
 #endif
-          Use Sierpinski_mod, only: Sierpinski_N_A
+          Use Sierpinski_mod, only: Sierpinski_graph, Make_Sierpinski_lattice
           Implicit none
 
+          Type(Sierpinski_graph) :: G
           integer                :: nf, unit_info
           Character (len=64)     :: file_info
           Logical                :: toggle 
@@ -339,10 +341,11 @@
              Write(unit_info,*) 't             : ', Ham_T
              Write(unit_info,*) 'Ham_U         : ', Ham_U
              if (abs(ham_h0) >= Eps_small ) Write(unit_info,*) 'Pinning field : ', ham_h0
-             if (str_to_upper(Lattice_type) == "SIERPINSKI") then
+             if (Is_Sierpinski_lattice(str_to_upper(Lattice_type))) then
+                Call Make_Sierpinski_lattice(str_to_upper(Lattice_type), L1, G)
                 Write(unit_info,*) 'Generation    : ', L1
-                Write(unit_info,*) 'N_A, N_B      : ', Sierpinski_N_A(L1), Latt_unit%Norb - Sierpinski_N_A(L1)
-                Write(unit_info,*) 'Lieb spin S   : ', 0.5d0*dble(2*Sierpinski_N_A(L1) - Latt_unit%Norb)
+                Write(unit_info,*) 'N_A, N_B      : ', G%N_A, G%M - G%N_A
+                Write(unit_info,*) 'Lieb spin S   : ', 0.5d0*dble(2*G%N_A - G%M)
                 if (Projector .and. .not. Mz) then
                    Write(unit_info,*) 'Trial sector  : N_up = N_dn = ', Sierpinski_N_part_spin()
                 elseif (Projector) then
@@ -501,7 +504,7 @@
 
           Integer :: N_part
           ! Use predefined stuctures or set your own Trial  wave function
-          If (str_to_upper(Lattice_type) == "SIERPINSKI") then
+          If (Is_Sierpinski_lattice(str_to_upper(Lattice_type))) then
              Call Ham_Trial_Sierpinski()
              return
           endif
@@ -523,6 +526,10 @@
 !> the U=0 densities (already ferrimagnetic: the zero modes live on A) and
 !> iterated with linear mixing. This is the ferrimagnetic mean-field state,
 !> which has a much larger overlap with the ground state at large U.
+!> Carpets (N_A = N_B): the sector is half filling, N_up = N_dn = M/2. The
+!> U=0 shell is open (zero modes), so ham_U_trial > 0 is required; the HF
+!> iteration starts from a Neel seed, n_{i,up/dn} = 1/2 +/- e_i/4, which
+!> gives the antiferromagnetic mean-field state with a gap at the Fermi level.
 !--------------------------------------------------------------------
         Subroutine Ham_Trial_Sierpinski()
 
@@ -540,7 +547,7 @@
           Real    (Kind=Kind(0.d0)), parameter   :: Mix = 0.3d0, Tol = 1.d-10
           Integer,                   parameter   :: It_max = 5000
 
-          Call Make_Sierpinski(L1, G)
+          Call Make_Sierpinski_lattice(str_to_upper(Lattice_type), L1, G)
           If (Mz) then
              N_part_fl = [G%N_A, G%M - G%N_A]   ! Lieb sector, larger one in flavor 1
           else
@@ -579,6 +586,14 @@
           ! Self-consistent Hartree-Fock
           HF_iter = 0;  HF_dn = 0.d0
           If (abs(ham_U_trial) >= Eps_small) then
+             If (G%N_A == G%M - G%N_A) then
+                ! Balanced bipartite cluster (carpets): the U=0 densities are not
+                ! unique and spin symmetric, start from a Neel seed instead.
+                do i = 1, Ndim
+                   n_hf(i,1) = 0.5d0 + merge(0.25d0, -0.25d0, G%sublat(i) == 1)
+                   n_hf(i,2) = 1.d0 - n_hf(i,1)
+                enddo
+             endif
              do it = 1, It_max
                 do nf = 1, N_FL
                    H = H0(:,:,nf)
@@ -610,7 +625,7 @@
              endif
              If (E_hf(Np+1,nf) - E_hf(Np,nf) < 1.d-6) then
                 Write(error_unit,*) 'Ham_Trial_Sierpinski: open shell, degenerate trial for N = ', Np, &
-                     &              ' in flavor ', nf, '. Choose a closed-shell filling.'
+                     &              ' in flavor ', nf, '. Choose a closed-shell filling, or ham_U_trial > 0 (Mz = .T.).'
                 CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
              endif
              Call WF_alloc(WF_L(nf), Ndim, Np)
@@ -627,13 +642,18 @@
 !--------------------------------------------------------------------
 !> @brief
 !> Particles per spin of the spin-balanced (Mz = .F.) Sierpinski trial:
-!> N_part_Sierp, or N_A (flat band full) if N_part_Sierp = 0.
+!> N_part_Sierp, or N_A if N_part_Sierp = 0 (gasket: flat band full;
+!> carpets: half filling, M/2).
 !--------------------------------------------------------------------
         Integer function Sierpinski_N_part_spin()
-          Use Sierpinski_mod, only: Sierpinski_N_A
+          Use Sierpinski_mod, only: Sierpinski_graph, Make_Sierpinski_lattice
           Implicit none
+          Type(Sierpinski_graph) :: G
           Sierpinski_N_part_spin = N_part_Sierp
-          If (N_part_Sierp == 0) Sierpinski_N_part_spin = Sierpinski_N_A(L1)
+          If (N_part_Sierp == 0) then
+             Call Make_Sierpinski_lattice(str_to_upper(Lattice_type), L1, G)
+             Sierpinski_N_part_spin = G%N_A
+          endif
         end function Sierpinski_N_part_spin
 
 !--------------------------------------------------------------------
@@ -750,7 +770,7 @@
           ! also Den = <n>_i and Docc = <n_up n_dn>_i (the cluster has no translation symmetry).
           N = 0
           If (abs(ham_h0) >= Eps_small ) N = 1
-          If (str_to_upper(Lattice_type) == "SIERPINSKI") N = 3
+          If (Is_Sierpinski_lattice(str_to_upper(Lattice_type))) N = 3
           If (N > 0) then
             Allocate ( Obs_local(N) )
             Channel = "--"
@@ -768,7 +788,7 @@
           endif
           ! Equal time correlators. On the Sierpinski lattice one more: Pair = <Delta^dag_i Delta_j>
           N_eq_extra = 0
-          If (str_to_upper(Lattice_type) == "SIERPINSKI") N_eq_extra = 1
+          If (Is_Sierpinski_lattice(str_to_upper(Lattice_type))) N_eq_extra = 1
           If ( N_FL == 2 ) Then
              Allocate ( Obs_eq(5 + N_eq_extra) )
              Do I = 1,5
@@ -1003,7 +1023,7 @@
           ! The flavors (or the two colors for N_FL = 1, SU(2)) do not mix, so by Wick
           ! P(i,j) = GRC(i,j,up) * GRC(i,j,dn), including i = j (= double occupancy).
           ! <Delta_i> = 0 (fixed particle number / U(1)), so no background is accumulated.
-          If (str_to_upper(Lattice_type) == "SIERPINSKI") then
+          If (Is_Sierpinski_lattice(str_to_upper(Lattice_type))) then
              I = Size(Obs_eq,1)
              Obs_eq(I)%N        = Obs_eq(I)%N + 1
              Obs_eq(I)%Ave_sign = Obs_eq(I)%Ave_sign + Real(ZS,kind(0.d0))
