@@ -185,7 +185,12 @@
       real(Kind=Kind(0.d0)) :: ham_h0     = 0.d0     ! Pinning field strength. Local magnetic field on site i=0, orbital=1
       logical               :: Mz         = .true.   ! When true, sets the M_z-Hubbard model: Nf=2, demands that N_sun is even, HS field couples to the z-component of magnetization; otherwise, HS field couples to the density
       logical               :: Continuous = .false.  ! Uses (T: continuous; F: discrete) HS transformation
+      real(Kind=Kind(0.d0)) :: ham_U_trial = 0.d0    ! Sierpinski projective: U of the self-consistent Hartree-Fock trial wave function (0: U=0 Slater determinant)
       !#PARAMETERS END#
+
+      ! Diagnostics of the Sierpinski Hartree-Fock trial wave function (written to info)
+      Integer                :: HF_iter = 0
+      Real (Kind=Kind(0.d0)) :: HF_dn = 0.d0, HF_m_A = 0.d0, HF_m_B = 0.d0
 
       Type (Lattice),       target :: Latt
       Type (Unit_cell),     target :: Latt_unit
@@ -337,7 +342,15 @@
                 Write(unit_info,*) 'Generation    : ', L1
                 Write(unit_info,*) 'N_A, N_B      : ', Sierpinski_N_A(L1), Latt_unit%Norb - Sierpinski_N_A(L1)
                 Write(unit_info,*) 'Lieb spin S   : ', 0.5d0*dble(2*Sierpinski_N_A(L1) - Latt_unit%Norb)
-                if (Projector) Write(unit_info,*) 'Trial sector  : N_up = N_A, N_dn = N_B'
+                if (Projector) then
+                   Write(unit_info,*) 'Trial sector  : N_up = N_A, N_dn = N_B'
+                   Write(unit_info,*) 'HF trial U    : ', ham_U_trial
+                   if (abs(ham_U_trial) >= Eps_small) then
+                      Write(unit_info,*) 'HF iterations : ', HF_iter
+                      Write(unit_info,*) 'HF max |dn|   : ', HF_dn
+                      Write(unit_info,*) 'HF m_A, m_B   : ', HF_m_A, HF_m_B
+                   endif
+                endif
              endif
              if (Index(str_to_upper(Lattice_type),'BILAYER') > 0 )  then
                Write(unit_info,*) 't2            : ', Ham_T2
@@ -497,10 +510,16 @@
 
 !--------------------------------------------------------------------
 !> @brief
-!> Trial wave function for the Sierpinski lattice: the U=0 Slater determinant
-!> in the Lieb sector N_up = N_A (flavor 1), N_dn = N_B (flavor 2), i.e.
-!> S_z = S = (N_A-N_B)/2. Both shells are closed: flavor 1 fills the negative
-!> and zero-energy levels, flavor 2 only the negative ones.
+!> Trial wave function for the Sierpinski lattice in the Lieb sector
+!> N_up = N_A (flavor 1), N_dn = N_B (flavor 2), i.e. S_z = S = (N_A-N_B)/2.
+!> ham_U_trial = 0: the U=0 Slater determinant. Both shells are closed:
+!> flavor 1 fills the negative and zero-energy levels, flavor 2 only the
+!> negative ones.
+!> ham_U_trial /= 0: self-consistent unrestricted (collinear) Hartree-Fock
+!> determinant, H_sigma = T + ham_U_trial * diag(<n_{i,-sigma}>), started from
+!> the U=0 densities (already ferrimagnetic: the zero modes live on A) and
+!> iterated with linear mixing. This is the ferrimagnetic mean-field state,
+!> which has a much larger overlap with the ground state at large U.
 !--------------------------------------------------------------------
         Subroutine Ham_Trial_Sierpinski()
 
@@ -511,7 +530,12 @@
           Type(Operator), dimension(:,:), allocatable :: Op_tmp
           Type(Hopping_Matrix_type), allocatable      :: Hop_tmp(:)
           Real (Kind=Kind(0.d0)) :: T_vec(N_FL), Chem_vec(N_FL), Phi_vec(N_FL)
-          Integer                :: N_Phi_vec(N_FL), N_part_fl(2), nf, Np
+          Integer                :: N_part_fl(2), N_Phi_vec(N_FL), nf, Np, it, i
+
+          Complex (Kind=Kind(0.d0)), allocatable :: H0(:,:,:), H(:,:), U_hf(:,:,:)
+          Real    (Kind=Kind(0.d0)), allocatable :: E_hf(:,:), n_hf(:,:), n_new(:,:)
+          Real    (Kind=Kind(0.d0)), parameter   :: Mix = 0.3d0, Tol = 1.d-10
+          Integer,                   parameter   :: It_max = 5000
 
           If (.not. Mz .or. N_FL /= 2) then
              Write(error_unit,*) 'Sierpinski projective runs need Mz = .T. (N_FL = 2): N_up /= N_dn.'
@@ -520,25 +544,65 @@
           Call Make_Sierpinski(L1, G)
           N_part_fl = [G%N_A, G%M - G%N_A]   ! larger sector in flavor 1
 
+          ! Free hopping matrix (non-checkerboard: one dense operator, Op%P = 1..Ndim)
           T_vec = 1.d0;  Chem_vec = 0.d0;  Phi_vec = 0.d0;  N_Phi_vec = 0
           Call Set_Default_hopping_parameters_Sierpinski(Hop_tmp, T_vec, Chem_vec, Phi_vec, &
                &                                         Phi_vec, N_Phi_vec, N_FL, L1, Latt_unit)
           Call Predefined_Hoppings_set_OPT(Hop_tmp, List, Invlist, Latt, Latt_unit, 1.d0, .false., .false., Op_tmp)
+
+          Allocate (H0(Ndim,Ndim,N_FL), H(Ndim,Ndim), U_hf(Ndim,Ndim,N_FL), E_hf(Ndim,N_FL))
+          Allocate (n_hf(Ndim,N_FL), n_new(Ndim,N_FL))
+          do nf = 1, N_FL
+             H0(:,:,nf) = cmplx(0.d0, 0.d0, kind(0.d0))
+             H0(Op_tmp(1,nf)%P, Op_tmp(1,nf)%P, nf) = Op_tmp(1,nf)%O
+             Call Op_clear(Op_tmp(1,nf), Ndim)
+          enddo
+          Deallocate (Op_tmp)
+          Call Predefined_hoppings_clear(Hop_tmp)
+
+          ! U = 0 determinant and its densities
+          do nf = 1, N_FL
+             H = H0(:,:,nf)
+             Call Diag(H, U_hf(:,:,nf), E_hf(:,nf))
+             n_hf(:,nf) = sum(abs(U_hf(:,1:N_part_fl(nf),nf))**2, dim=2)
+          enddo
+
+          ! Self-consistent Hartree-Fock
+          HF_iter = 0;  HF_dn = 0.d0
+          If (abs(ham_U_trial) >= Eps_small) then
+             do it = 1, It_max
+                do nf = 1, N_FL
+                   H = H0(:,:,nf)
+                   do i = 1, Ndim
+                      H(i,i) = H(i,i) + ham_U_trial*n_hf(i, 3-nf)
+                   enddo
+                   Call Diag(H, U_hf(:,:,nf), E_hf(:,nf))
+                   n_new(:,nf) = sum(abs(U_hf(:,1:N_part_fl(nf),nf))**2, dim=2)
+                enddo
+                HF_dn   = maxval(abs(n_new - n_hf))
+                HF_iter = it
+                if (HF_dn < Tol) exit
+                n_hf = (1.d0 - Mix)*n_hf + Mix*n_new
+             enddo
+             if (HF_dn >= Tol) then
+                Write(error_unit,*) 'Ham_Trial_Sierpinski: HF not converged, max |dn| = ', HF_dn
+             endif
+             n_hf = n_new
+             HF_m_A = sum(n_hf(:,1) - n_hf(:,2), mask = G%sublat == 1)/dble(count(G%sublat == 1))
+             HF_m_B = sum(n_hf(:,1) - n_hf(:,2), mask = G%sublat == 2)/dble(count(G%sublat == 2))
+          endif
 
           Allocate (WF_L(N_FL), WF_R(N_FL))
           do nf = 1, N_FL
              Np = N_part_fl(nf)
              Call WF_alloc(WF_L(nf), Ndim, Np)
              Call WF_alloc(WF_R(nf), Ndim, Np)
-             Call Diag(Op_tmp(1,nf)%O, Op_tmp(1,nf)%U, Op_tmp(1,nf)%E)
-             WF_L(nf)%P = Op_tmp(1,nf)%U(:, 1:Np)
-             WF_R(nf)%P = Op_tmp(1,nf)%U(:, 1:Np)
-             WF_L(nf)%Degen = Op_tmp(1,nf)%E(Np+1) - Op_tmp(1,nf)%E(Np)
+             WF_L(nf)%P = U_hf(:, 1:Np, nf)
+             WF_R(nf)%P = U_hf(:, 1:Np, nf)
+             WF_L(nf)%Degen = E_hf(Np+1,nf) - E_hf(Np,nf)
              WF_R(nf)%Degen = WF_L(nf)%Degen
-             Call Op_clear(Op_tmp(1,nf), Ndim)
           enddo
-          Deallocate (Op_tmp)
-          Call Predefined_hoppings_clear(Hop_tmp)
+          Deallocate (H0, H, U_hf, E_hf, n_hf, n_new)
 
         end Subroutine Ham_Trial_Sierpinski
 
