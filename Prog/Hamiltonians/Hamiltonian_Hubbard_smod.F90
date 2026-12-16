@@ -186,6 +186,7 @@
       logical               :: Mz         = .true.   ! When true, sets the M_z-Hubbard model: Nf=2, demands that N_sun is even, HS field couples to the z-component of magnetization; otherwise, HS field couples to the density
       logical               :: Continuous = .false.  ! Uses (T: continuous; F: discrete) HS transformation
       real(Kind=Kind(0.d0)) :: ham_U_trial = 0.d0    ! Sierpinski projective: U of the self-consistent Hartree-Fock trial wave function (0: U=0 Slater determinant)
+      Integer               :: N_part_Sierp = 0      ! Sierpinski projective, Mz = .F.: particles per spin (0: N_A, flat band full)
       !#PARAMETERS END#
 
       ! Diagnostics of the Sierpinski Hartree-Fock trial wave function (written to info)
@@ -342,7 +343,9 @@
                 Write(unit_info,*) 'Generation    : ', L1
                 Write(unit_info,*) 'N_A, N_B      : ', Sierpinski_N_A(L1), Latt_unit%Norb - Sierpinski_N_A(L1)
                 Write(unit_info,*) 'Lieb spin S   : ', 0.5d0*dble(2*Sierpinski_N_A(L1) - Latt_unit%Norb)
-                if (Projector) then
+                if (Projector .and. .not. Mz) then
+                   Write(unit_info,*) 'Trial sector  : N_up = N_dn = ', Sierpinski_N_part_spin()
+                elseif (Projector) then
                    Write(unit_info,*) 'Trial sector  : N_up = N_A, N_dn = N_B'
                    Write(unit_info,*) 'HF trial U    : ', ham_U_trial
                    if (abs(ham_U_trial) >= Eps_small) then
@@ -537,12 +540,18 @@
           Real    (Kind=Kind(0.d0)), parameter   :: Mix = 0.3d0, Tol = 1.d-10
           Integer,                   parameter   :: It_max = 5000
 
-          If (.not. Mz .or. N_FL /= 2) then
-             Write(error_unit,*) 'Sierpinski projective runs need Mz = .T. (N_FL = 2): N_up /= N_dn.'
-             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
-          endif
           Call Make_Sierpinski(L1, G)
-          N_part_fl = [G%N_A, G%M - G%N_A]   ! larger sector in flavor 1
+          If (Mz) then
+             N_part_fl = [G%N_A, G%M - G%N_A]   ! Lieb sector, larger one in flavor 1
+          else
+             ! Spin-balanced (e.g. attractive U, density decoupling): both spins
+             ! hold N_part_Sierp particles; N_FL = 1 (or 2 identical flavors).
+             If (abs(ham_U_trial) >= Eps_small) then
+                Write(error_unit,*) 'Ham_Trial_Sierpinski: ham_U_trial needs Mz = .T.; set it to 0 for Mz = .F.'
+                CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
+             N_part_fl = Sierpinski_N_part_spin()
+          endif
 
           ! Free hopping matrix (non-checkerboard: one dense operator, Op%P = 1..Ndim)
           T_vec = 1.d0;  Chem_vec = 0.d0;  Phi_vec = 0.d0;  N_Phi_vec = 0
@@ -595,6 +604,15 @@
           Allocate (WF_L(N_FL), WF_R(N_FL))
           do nf = 1, N_FL
              Np = N_part_fl(nf)
+             If (Np < 1 .or. Np >= Ndim) then
+                Write(error_unit,*) 'Ham_Trial_Sierpinski: particles per flavor must be in 1..M-1, got ', Np
+                CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
+             If (E_hf(Np+1,nf) - E_hf(Np,nf) < 1.d-6) then
+                Write(error_unit,*) 'Ham_Trial_Sierpinski: open shell, degenerate trial for N = ', Np, &
+                     &              ' in flavor ', nf, '. Choose a closed-shell filling.'
+                CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
              Call WF_alloc(WF_L(nf), Ndim, Np)
              Call WF_alloc(WF_R(nf), Ndim, Np)
              WF_L(nf)%P = U_hf(:, 1:Np, nf)
@@ -605,6 +623,18 @@
           Deallocate (H0, H, U_hf, E_hf, n_hf, n_new)
 
         end Subroutine Ham_Trial_Sierpinski
+
+!--------------------------------------------------------------------
+!> @brief
+!> Particles per spin of the spin-balanced (Mz = .F.) Sierpinski trial:
+!> N_part_Sierp, or N_A (flat band full) if N_part_Sierp = 0.
+!--------------------------------------------------------------------
+        Integer function Sierpinski_N_part_spin()
+          Use Sierpinski_mod, only: Sierpinski_N_A
+          Implicit none
+          Sierpinski_N_part_spin = N_part_Sierp
+          If (N_part_Sierp == 0) Sierpinski_N_part_spin = Sierpinski_N_A(L1)
+        end function Sierpinski_N_part_spin
 
 !--------------------------------------------------------------------
 !> @author
@@ -694,7 +724,7 @@
           Implicit none
           !>  Ltau=1 if time displaced correlations are considered.
           Integer, Intent(In) :: Ltau
-          Integer    ::  i, N, Nt
+          Integer    ::  i, N, Nt, N_eq_extra
           Character (len=64) ::  Filename
           Character (len=:), allocatable ::  Channel
 
@@ -736,10 +766,12 @@
                Call Obser_Latt_Local_make(Obs_local(I), 1, Filename, Latt, Latt_unit, Channel, dtau)
             enddo
           endif
-          ! Equal time correlators
+          ! Equal time correlators. On the Sierpinski lattice one more: Pair = <Delta^dag_i Delta_j>
+          N_eq_extra = 0
+          If (str_to_upper(Lattice_type) == "SIERPINSKI") N_eq_extra = 1
           If ( N_FL == 2 ) Then
-             Allocate ( Obs_eq(5) )
-             Do I = 1,Size(Obs_eq,1)
+             Allocate ( Obs_eq(5 + N_eq_extra) )
+             Do I = 1,5
                 select case (I)
                 case (1)
                    Filename = "Green"
@@ -758,6 +790,10 @@
                 Channel = '--'
                 Call Obser_Latt_make(Obs_eq(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
              enddo
+             If (N_eq_extra == 1) then
+                Filename = "Pair";  Channel = '--';  Nt = 1
+                Call Obser_Latt_make(Obs_eq(6), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+             endif
 
              If (Ltau == 1) then
                 ! Time-displaced correlators
@@ -784,8 +820,8 @@
              endif
           else
              ! Equal time correlators
-             Allocate ( Obs_eq(3) )
-             Do I = 1,Size(Obs_eq,1)
+             Allocate ( Obs_eq(3 + N_eq_extra) )
+             Do I = 1,3
                 select case (I)
                 case (1)
                    Filename = "Green"
@@ -800,6 +836,10 @@
                 Channel = '--'
                 Call Obser_Latt_make(Obs_eq(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
              enddo
+             If (N_eq_extra == 1) then
+                Filename = "Pair";  Channel = '--';  Nt = 1
+                Call Obser_Latt_make(Obs_eq(4), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+             endif
 
              If (Ltau == 1) then
                 ! Time-displaced correlators
@@ -957,6 +997,24 @@
              Call Predefined_Obs_eq_Green_measure  ( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(1) )
              Call Predefined_Obs_eq_SpinSUN_measure( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(2) )
              Call Predefined_Obs_eq_Den_measure    ( Latt, Latt_unit, List,  GR, GRC, N_SUN, ZS, ZP, Obs_eq(3) )
+          endif
+
+          ! On-site s-wave pair correlation P(i,j) = <c^dag_{i,up} c^dag_{i,dn} c_{j,dn} c_{j,up}>.
+          ! The flavors (or the two colors for N_FL = 1, SU(2)) do not mix, so by Wick
+          ! P(i,j) = GRC(i,j,up) * GRC(i,j,dn), including i = j (= double occupancy).
+          ! <Delta_i> = 0 (fixed particle number / U(1)), so no background is accumulated.
+          If (str_to_upper(Lattice_type) == "SIERPINSKI") then
+             I = Size(Obs_eq,1)
+             Obs_eq(I)%N        = Obs_eq(I)%N + 1
+             Obs_eq(I)%Ave_sign = Obs_eq(I)%Ave_sign + Real(ZS,kind(0.d0))
+             Do I1 = 1, Ndim
+                no_I = List(I1,2)
+                Do J = 1, Ndim
+                   Obs_eq(Size(Obs_eq,1))%Obs_Latt(Latt%imj(List(I1,1),List(J,1)),1,no_I,List(J,2)) = &
+                        & Obs_eq(Size(Obs_eq,1))%Obs_Latt(Latt%imj(List(I1,1),List(J,1)),1,no_I,List(J,2)) + &
+                        & GRC(I1,J,1)*GRC(I1,J,dec)*ZP*ZS
+                Enddo
+             Enddo
           endif
 
           deallocate(GRC)
