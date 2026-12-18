@@ -39,6 +39,9 @@ submodule (Hamiltonian_main) ham_altermagnet_t3_smod
     procedure, nopass :: Alloc_obs
     procedure, nopass :: Obser
     procedure, nopass :: ObserT
+    procedure, nopass :: weight_reconstruction
+    procedure, nopass :: GR_reconstruction
+    procedure, nopass :: GRT_reconstruction
 #ifdef HDF5
     procedure, nopass :: write_parameters_hdf5
 #endif
@@ -64,9 +67,11 @@ submodule (Hamiltonian_main) ham_altermagnet_t3_smod
   real(kind(0.d0)) :: Ham_T = 1.d0
   real(kind(0.d0)) :: Ham_U = 4.d0
   real(kind(0.d0)) :: Ham_T3 = 0.d0
+  logical :: Reconstruct = .true.  ! Recover spin down by particle-hole symmetry
   !#PARAMETERS END#
 
   character(len=*), parameter :: coupling_name = "Ham_T3"
+  real(kind(0.d0)), allocatable :: parity(:)
   type(Lattice), target :: Latt
   type(Unit_cell), target :: Latt_unit
   integer, allocatable :: List(:,:), Invlist(:,:)
@@ -76,7 +81,39 @@ contains
     allocate(altermagnet::ham)
   end subroutine
 
+  ! D = diag((-1)**(x+y)).  K_down = -D K_up D, including the same-sublattice
+  ! t3 bonds. The spin HS fields also change sign, so after particle-hole
+  ! transformation the two centered determinant weights are conjugates.
+  subroutine weight_reconstruction(weight)
+    complex(kind(0.d0)), intent(inout) :: weight(:)
+    weight(2) = conjg(weight(1))
+  end subroutine
+
+  subroutine GR_reconstruction(GR)
+    complex(kind(0.d0)), intent(inout) :: GR(Ndim,Ndim,N_FL)
+    integer :: j
+    do j = 1,Ndim
+      GR(:,j,2) = -parity*parity(j)*conjg(GR(j,:,1))
+      GR(j,j,2) = GR(j,j,2) + 1.d0
+    enddo
+  end subroutine
+
+  subroutine GRT_reconstruction(GT0,G0T)
+    complex(kind(0.d0)), intent(inout) :: GT0(Ndim,Ndim,N_FL), G0T(Ndim,Ndim,N_FL)
+    integer :: j
+    ! Exchanging particle and hole interchanges the two time arguments.
+    do j = 1,Ndim
+      GT0(:,j,2) = -parity*parity(j)*conjg(G0T(j,:,1))
+      G0T(:,j,2) = -parity*parity(j)*conjg(GT0(j,:,1))
+    enddo
+  end subroutine
+
   subroutine set_bonds()
+    if (Reconstruct) then
+      allocate(Calc_Fl(N_FL),parity(Ndim))
+      Calc_Fl = [.true.,.false.]
+      parity = (-1.d0)**modulo(Latt%list(:,1)+Latt%list(:,2),2)
+    endif
     call log_parameters(Ham_T3)
     call add_bond(1, 0, [-Ham_T, -Ham_T])
     call add_bond(0, 1, [-Ham_T, -Ham_T])

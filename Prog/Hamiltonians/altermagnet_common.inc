@@ -1,4 +1,4 @@
-  ! Shared by the square-lattice altermagnets. Both spins propagate explicitly.
+  ! Shared by the square-lattice altermagnets.
   subroutine Ham_Set()
     integer :: i, nf
 
@@ -60,6 +60,7 @@
 #endif
     open(newunit=unit_info,file=filename,status='unknown',position='append')
     write(unit_info,*) 'Model ', trim(Model)
+    write(unit_info,*) 'Spin reconstruction ', allocated(Calc_Fl)
     write(unit_info,*) 'Square L, N_Phi ', L1, N_Phi
     write(unit_info,*) 'Ham_T, Ham_U, ', coupling_name, Ham_T, Ham_U, coupling
     write(unit_info,*) 'Beta, Dtau, Ltrot ', Beta, Dtau, Ltrot
