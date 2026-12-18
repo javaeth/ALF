@@ -1,0 +1,88 @@
+"""Small fixed-seed checks for a serial, text-output ALF build."""
+
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+
+HERE = Path(__file__).resolve().parent
+NUMBER = re.compile(r"[-+]?\d+\.\d+(?:[Ee][-+]?\d+)?")
+OUTPUTS = ("Ener_scal", "Kin_scal", "Pot_scal", "Part_scal",
+           "Green_eq", "SpinZ_eq", "SpinXY_eq", "SpinT_eq", "Den_eq",
+           "Green_tau", "SpinZ_tau", "SpinXY_tau", "SpinT_tau", "Den_tau")
+
+
+def run(exe, model, size, checkerboard, *, reconstruct=True, projector=False,
+        interaction=4, dt=0.1):
+    coupling = "Ham_T3" if model == "t3" else "Ham_T_AM"
+    option = f", Reconstruct={reconstruct}" if model == "t3" else ""
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)
+        (path / "seeds").write_text("790789\n")
+        (path / "parameters").write_text(f"""&VAR_ham_name
+ ham_name = 'altermagnet-{model}'
+/
+&VAR_QMC
+ Nwrap=5, NSweep=2, NBin=2, Ltau=1
+/
+&VAR_lattice
+ L1={size}, L2={size}
+/
+&VAR_Model_Generic
+ N_Phi={size*size//2}, Dtau={dt}, Beta=1, Theta=1,
+ Projector={projector}, Checkerboard={checkerboard}
+/
+&VAR_Altermagnet
+ Ham_T=1, Ham_U={interaction}, {coupling}=0.5{option}
+/
+""")
+        subprocess.run([exe], cwd=path, check=True, stdout=subprocess.DEVNULL,
+                       env=dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
+                                OPENBLAS_NUM_THREADS="1"))
+        result = {}
+        for file in OUTPUTS:
+            text = (path / file).read_text()
+            values = list(map(float, NUMBER.findall(text)))
+            if not values or re.search(r"nan|inf|\*{3}", text, re.I):
+                raise ValueError(f"Invalid data in {file}")
+            result[file] = values
+        return result
+
+
+def check_reconstruction(exe):
+    for size in (2, 4, 6):
+        for cb in (False, True):
+            for projector in (False, True):
+                args = (exe, "t3", size, cb)
+                ref = run(*args, projector=projector, reconstruct=False)
+                got = run(*args, projector=projector)
+                for file, values in ref.items():
+                    if len(values) != len(got[file]) or any(
+                        not math.isclose(x, y, abs_tol=1e-8, rel_tol=1e-8)
+                        for x, y in zip(values, got[file])
+                    ):
+                        raise AssertionError((size, cb, projector, file))
+    print("T3 reconstruction agrees with explicit spins.")
+
+
+def check_splitting(exe):
+    # At U=0 there is no sampling noise. Halving dt should reduce the
+    # symmetric splitting error by about four, including odd L/2 cycles.
+    for model in ("moritz", "t3"):
+        for size in (4, 6, 8):
+            args = (exe, model, size)
+            ref = run(*args, False, interaction=0)["Ener_scal"][0]
+            errors = [abs(run(*args, True, interaction=0, dt=dt)["Ener_scal"][0] - ref)
+                      for dt in (0.1, 0.05)]
+            if not 3.5 * errors[1] < errors[0] < 4.5 * errors[1]:
+                raise AssertionError((model, size, errors))
+            print(f"{model} L={size} energy error reduction {errors[0]/errors[1]:.2f}x")
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE.parents[1] / "Prog/ALF.out"
+    check_reconstruction(binary)
+    check_splitting(binary)

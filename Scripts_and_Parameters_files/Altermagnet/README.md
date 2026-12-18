@@ -21,9 +21,8 @@ the overall minus sign and Peierls phase, with s = +1 for up and −1 for down.
 | altermagnet-t3 | t | t | s t3 | −s t3 |
 
 Use `Ham_T`, `Ham_U` and either `Ham_T_AM` or `Ham_T3` in `VAR_Altermagnet`.
-Both extra hoppings default to zero. The models use two explicit spins,
-zero chemical potential, a dense kinetic operator and a discrete spin
-decoupling. Both `Pot` and `Ener` include the shift in
+Both extra hoppings default to zero. Both models use zero chemical potential
+and a discrete spin decoupling. Both `Pot` and `Ener` include the shift in
 U (n_up − 1/2)(n_down − 1/2).
 
 Set `L1 = L2 = L` with even L and `N_Phi = L*L/2` (enter the integer).
@@ -35,3 +34,31 @@ add. Use L ≥ 6 for distinct third neighbors in opposite directions.
 For projector runs set `Projector = .true.` and specify `Theta` in
 `VAR_Model_Generic`. ALF's standard square-lattice trial state has L²/2
 particles per spin and a small boundary twist. The propagation uses π flux.
+
+## Propagation options
+
+For T3, `Reconstruct = .true.` in `VAR_Altermagnet` is the default.
+ALF propagates spin up and reconstructs spin down for determinant weights
+and equal- and unequal-time measurements. This uses the opposite sign of
+the same-sublattice hopping for the two spins. On 2×2 projector runs,
+ALF propagates both spins because the standard trial state is degenerate.
+Set `Reconstruct = .false.` to reproduce the original two-spin algorithm.
+Moritz always propagates both spins.
+
+Both models default to `Checkerboard = .false.` in `VAR_Model_Generic`.
+Set it to `.true.` to split the kinetic propagator into a symmetric
+sequence of four-site plaquettes and, for T3, two-site axial bonds.
+On 2×2 the full lattice is one plaquette. The kinetic energy estimator
+uses the original hopping matrix in every mode.
+
+Reconstruction can change roundoff. Checkerboarding changes the finite
+time-step approximation at order Dtau², so compare observables at
+decreasing Dtau and expect different Monte Carlo histories. Benchmark
+the options separately for your lattice size.
+
+Run the fixed-seed checks from the repository root with a serial
+text-output build. An optional argument selects another ALF executable.
+
+```sh
+python3 Scripts_and_Parameters_files/Altermagnet/check_optimizations.py
+```
