@@ -24,6 +24,7 @@
 !     - We require the preservation of the above copyright notice and this license in all original files.
 !
 submodule (Hamiltonian_main) ham_altermagnet_t3_smod
+  use real_altermagnet_mod, only: real_configure
   use Operator_mod
   use Lattices_v3
   use Predefined_Lattices
@@ -58,6 +59,7 @@ submodule (Hamiltonian_main) ham_altermagnet_t3_smod
   integer :: N_Phi = -1  ! -1 selects pi flux for the given size
   real(kind(0.d0)) :: Dtau = 0.1d0
   real(kind(0.d0)) :: Beta = 5.d0
+  logical :: Real_Arithmetic = .true.  ! Real finite-temperature sequential sweeps
   logical :: Checkerboard = .false.  ! Symmetric plaquette splitting
   !logical :: Symm = .true.
   !logical :: Projector = .false.

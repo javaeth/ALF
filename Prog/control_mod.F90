@@ -337,6 +337,28 @@ module Control
       end Subroutine Control_upgrade_MALA
 
 
+      subroutine Control_precision_real(a,b,tau)
+        use runtime_error_mod
+        use ieee_arithmetic, only: ieee_is_finite
+        real(kind(0.d0)), intent(in) :: a(:,:),b(:,:)
+        logical, intent(in) :: tau
+        real(kind(0.d0)) xmax,xmean
+        call compare(a,b,xmax,xmean)
+        if (.not.ieee_is_finite(xmean) .or. (.not.tau .and. xmax>10.d0)) then
+          write(error_unit,*) 'Unstable real Green function. Reduce Nwrap or Dtau.',xmax
+          call Terminate_on_error(ERROR_UNSTABLE_MATRIX,__FILE__,__LINE__)
+        endif
+        if (tau) then
+          NCG_tau=NCG_tau+1
+          XMAX_tau=max(XMAX_tau,xmax)
+          XMEAN_tau=XMEAN_tau+xmean
+        else
+          NCG=NCG+1
+          XMAXG=max(XMAXG,xmax)
+          XMEANG=XMEANG+xmean
+        endif
+      end subroutine
+
       Subroutine Control_PrecisionG(A,B,Ndim)
 #ifdef MPI
         Use mpi

@@ -35,6 +35,7 @@
     allocate(kinetic(Ndim,Ndim,N_FL))
     kinetic = 0.d0
     call set_bonds()
+    call real_configure(Real_Arithmetic,kinetic,Ham_U)
     if (Checkerboard .and. L1 > 2) then
       call set_checkerboard()
     else

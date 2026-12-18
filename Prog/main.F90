@@ -126,6 +126,7 @@ Program Main
         Use Control
         Use Tau_m_mod
         Use Tau_p_mod
+        Use real_altermagnet_mod, only: real_active,real_init,real_sweep,real_finish
         Use Hop_mod
         Use Global_mod
         Use UDV_State_mod
@@ -415,7 +416,7 @@ Program Main
         else
            Call nsigma%in(Group_Comm)
         endif
-        Call Hop_mod_init
+        if (.not.real_active) Call Hop_mod_init
 
         IF (ABS(get_CPU_MAX()) > Zero ) call set_NBin(10000000)
         If (get_N_Global_tau() > 0 .or. get_N_Global_tau_MALA() > 0 .or. get_Sequential_MALA() ) then
@@ -501,7 +502,7 @@ Program Main
         endif 
         Call check_MALA_variables()
         Call check_update_schemes_compatibility()
-        Call Upgrade_delayed_init(get_Delayed() .and. get_Sequential(), get_N_delayed(), &
+        Call Upgrade_delayed_init(.not.real_active .and. get_Delayed() .and. get_Sequential(), get_N_delayed(), &
              &                    get_Nt_sequential_start(), get_Nt_sequential_end())
 
         if ( get_Sequential_MALA() .or. get_Global_tau_MALA_moves() ) then
@@ -530,6 +531,7 @@ Program Main
            Write(50,*) 'Measure Int.                        : ', get_LOBS_ST(), get_LOBS_EN()
            Write(50,*) 'Stabilization,Wrap                  : ', get_Nwrap()
            Write(50,*) 'Nstm                                : ', NSTM
+           Write(50,*) 'Real arithmetic active              : ', real_active
            Write(50,*) 'Ltau                                : ', get_Ltau()
            Write(50,*) '# of interacting Ops per time slice : ', Size(OP_V,1)
            If ( get_Propose_S0() ) &
@@ -643,7 +645,9 @@ Program Main
         endif
 #endif
         
-        !Call Test_Hamiltonian
+        if (real_active) then
+           call real_init(Stab_nt)
+        else
         Allocate ( Test(Ndim,Ndim), GR(NDIM,NDIM,N_FL), GR_Tilde(NDIM,NDIM,N_FL)  )
         ALLOCATE(udvl(N_FL_eff), udvr(N_FL_eff), udvst(NSTM, N_FL_eff))
         do nf_eff = 1, N_FL_eff
@@ -695,6 +699,7 @@ Program Main
 
 
 
+        endif
         Call Control_init(Group_Comm)
 
         DO  NBC = 1, get_NBin()
@@ -709,6 +714,10 @@ Program Main
 #endif
 
            DO NSW = 1, get_NSweep()
+              if (real_active) then
+                 call real_sweep(Stab_nt)
+                 cycle
+              endif
 
 #if defined(TEMPERING) && !defined(PARALLEL_PARAMS)
               IF (MOD(NSW,get_N_Tempering_frequency()) == 0) then
@@ -1017,6 +1026,10 @@ Program Main
         Enddo
 
         ! Deallocate things
+        if (real_active) then
+           call real_finish()
+           deallocate(Stab_nt)
+        else
         DO nf_eff = 1, N_FL_eff
            CALL udvl(nf_eff)%dealloc
            CALL udvr(nf_eff)%dealloc
@@ -1033,6 +1046,7 @@ Program Main
         DEALLOCATE(udvl, udvr, udvst)
         DEALLOCATE(GR, TEST, Stab_nt,GR_Tilde)
         if (Projector) DEALLOCATE(WF_R, WF_L)
+        endif
         If (get_N_Global_tau() > 0 .or. get_N_Global_tau_MALA() > 0 .or. get_Sequential_MALA()) then
            Call Wrapgr_dealloc
         endif
