@@ -43,6 +43,10 @@ _PARAMS_GENERIC = OrderedDict([
                   'value': 1},
          'Max_Force': {'comment': 'Max Force for Langevin', 'value': 5.0},
          'Sequential_MALA': {'comment': 'For MALA updates', 'value': False},
+         'Delayed': {'comment': 'Delayed (low-rank deferred) sequential updates. '
+                                'Only for diagonal ops with one site, type 1 or 2.',
+                     'value': False},
+         'N_delayed': {'comment': 'Delay rank (max. stored updates before flush)', 'value': 32},
          'Max_Force_MALA_sequential': {'comment': 'Max Force for '
                                                   'sequential MALA '
                                                   'updates',

@@ -52,6 +52,8 @@ Module QMC_runtime_var
         Integer :: Nt_sequential_start, Nt_sequential_end, mpi_per_parameter_set
         Integer :: N_Global_tau
         Logical :: Sequential
+        Logical :: Delayed
+        Integer :: N_delayed
         real (Kind=Kind(0.d0)) ::  Amplitude  !    Needed for  update of  type  3  and  4  fields.
 
         Character (len=64) :: ham_name
@@ -79,7 +81,7 @@ Module QMC_runtime_var
         NAMELIST /VAR_QMC/   Nwrap, NSweep, NBin, Ltau, LOBS_EN, LOBS_ST, CPU_MAX, &
               &               Propose_S0,Global_moves,  N_Global, Global_tau_moves, &
               &               Nt_sequential_start, Nt_sequential_end, N_Global_tau, &
-              &               sequential, Langevin, HMC, Delta_t_Langevin_HMC, &
+              &               sequential, Delayed, N_delayed, Langevin, HMC, Delta_t_Langevin_HMC, &
               &               Max_Force, Leapfrog_steps, N_HMC_sweeps, Amplitude, &
               &               Global_MALA_moves, Sequential_MALA, N_Global_MALA_sweeps, N_Global_tau_MALA, Global_tau_MALA_moves, &
               &               MAX_Force_MALA_global, Max_Force_MALA_global_tau, Max_Force_MALA_sequential, &
@@ -134,6 +136,8 @@ Module QMC_runtime_var
     public :: get_Tempering_calc_det, set_Tempering_calc_det
     public :: get_Global_MALA_moves, set_Global_MALA_moves
     public :: get_Sequential_MALA,    set_Sequential_MALA
+    public :: get_Delayed,            set_Delayed
+    public :: get_N_delayed,          set_N_delayed
     public :: get_N_Global_MALA_sweeps,      set_N_Global_MALA_sweeps
     public :: get_N_Global_tau_MALA,  set_N_Global_tau_MALA
     public :: get_Global_tau_MALA_moves, set_Global_tau_MALA_moves
@@ -175,6 +179,7 @@ Module QMC_runtime_var
             Global_tau_MALA_moves = .false.; N_Global_tau_MALA = 1; Delta_t_MALA_global_tau = 0.1d0
             Max_Force_MALA_global_tau = 1.d0; Global_MALA_moves = .false.; N_Global_MALA_sweeps = 1
             Delta_t_MALA_global = 0.1d0; Max_Force_MALA_global = 1.d0
+            Delayed = .false.; N_delayed = 32
 
         end subroutine set_QMC_runtime_default_var
 
@@ -304,6 +309,14 @@ Module QMC_runtime_var
                 write(output_unit,*) "Global_moves are all .False. in the parameter file."
             endif
 
+            if ( Delayed .and. Sequential_MALA ) then
+                write(error_unit,*) "Error: Delayed = .True. is not compatible with Sequential_MALA = .True."
+                CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
+            endif
+            if ( Delayed .and. N_delayed < 1 ) then
+                write(error_unit,*) "Error: Delayed = .True. requires N_delayed >= 1."
+                CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
+            endif
 
             call lock_QMC_runtime_settings()
             
@@ -685,6 +698,26 @@ Module QMC_runtime_var
             Sequential_MALA = val
         end subroutine set_Sequential_MALA
 
+        logical function get_Delayed() result(val)
+            val = Delayed
+        end function get_Delayed
+
+        subroutine set_Delayed(val)
+            logical, intent(in) :: val
+            call ensure_settings_unlocked("set_Delayed")
+            Delayed = val
+        end subroutine set_Delayed
+
+        integer function get_N_delayed() result(val)
+            val = N_delayed
+        end function get_N_delayed
+
+        subroutine set_N_delayed(val)
+            integer, intent(in) :: val
+            call ensure_settings_unlocked("set_N_delayed")
+            N_delayed = val
+        end subroutine set_N_delayed
+
         integer function get_N_Global_MALA_sweeps() result(val)
             val = N_Global_MALA_sweeps
         end function get_N_Global_MALA_sweeps
@@ -819,6 +852,8 @@ Module QMC_runtime_var
             CALL MPI_BCAST(Amplitude            ,1 ,MPI_REAL8    ,0,MPI_COMM_i,ierr)
             CALL MPI_BCAST(Global_MALA_moves          ,1 ,MPI_LOGICAL  ,0,MPI_COMM_i,ierr)
             CALL MPI_BCAST(Sequential_MALA            ,1 ,MPI_LOGICAL  ,0,MPI_COMM_i,ierr)
+            CALL MPI_BCAST(Delayed     ,1 ,MPI_LOGICAL  ,0,MPI_COMM_i,ierr)
+            CALL MPI_BCAST(N_delayed   ,1 ,MPI_Integer  ,0,MPI_COMM_i,ierr)
             CALL MPI_BCAST(N_Global_MALA_sweeps              ,1 ,MPI_Integer  ,0,MPI_COMM_i,ierr)
             CALL MPI_BCAST(N_Global_tau_MALA          ,1 ,MPI_Integer  ,0,MPI_COMM_i,ierr)
             CALL MPI_BCAST(Global_tau_MALA_moves      ,1 ,MPI_LOGICAL  ,0,MPI_COMM_i,ierr)
