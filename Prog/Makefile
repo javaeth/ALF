@@ -40,7 +40,7 @@ main.o: git.h
 git.h: $(wildcard ../.git/HEAD ../.git/index) $(SRCS)
 	./Git_config.sh
 
-.parse_parameters: Hamiltonians.list $(HAM_LIST_D)
+.parse_parameters: Hamiltonians.list $(HAM_LIST_D) $(OHAM:.o=.F90)
 	@echo "Parsing Hamiltonian parameters"
 	./parse_ham.py --create_read_write_par
 	@touch $@
