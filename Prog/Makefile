@@ -30,6 +30,7 @@ OHAM := $(shell ./parse_ham.py --print_obj_list 2>/dev/null)
 Hamiltonian_main_mod.o: Hamiltonians_interface.h Hamiltonians_case.h
 
 $(OHAM): .parse_parameters Hamiltonian_main_mod.o
+$(filter Hamiltonians/Hamiltonian_altermagnet-%.o,$(OHAM)): Hamiltonians/altermagnet_common.inc
 
 main.o: git.h
 
