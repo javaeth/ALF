@@ -55,6 +55,7 @@ submodule (Hamiltonian_main) ham_altermagnet_moritz_smod
   integer :: N_Phi = -1  ! -1 selects pi flux for the given size
   real(kind(0.d0)) :: Dtau = 0.1d0
   real(kind(0.d0)) :: Beta = 5.d0
+  logical :: Checkerboard = .false.  ! Symmetric plaquette splitting
   !logical :: Symm = .true.
   !logical :: Projector = .false.
   real(kind(0.d0)) :: Theta = 10.d0
@@ -67,6 +68,7 @@ submodule (Hamiltonian_main) ham_altermagnet_moritz_smod
   !#PARAMETERS END#
 
   character(len=*), parameter :: coupling_name = "Ham_T_AM"
+  complex(kind(0.d0)), allocatable :: kinetic(:,:,:)
   type(Lattice), target :: Latt
   type(Unit_cell), target :: Latt_unit
   integer, allocatable :: List(:,:), Invlist(:,:)

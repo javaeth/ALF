@@ -1,6 +1,6 @@
   ! Shared by the square-lattice altermagnets.
   subroutine Ham_Set()
-    integer :: i, nf
+    integer :: i
 
     call read_parameters()
     if (str_to_upper(Lattice_type) /= 'SQUARE' .or. L1 /= L2 .or. L1 < 2 .or. mod(L1,2) /= 0) then
@@ -20,17 +20,7 @@
     Ltrot = nint(Beta/Dtau) + 2*Thtrot
     call Predefined_Latt(Lattice_type, L1, L2, Ndim, List, Invlist, Latt, Latt_unit)
 
-    allocate(Op_T(1,N_FL))
-    do nf = 1,N_FL
-      call Op_make(Op_T(1,nf),Ndim)
-      Op_T(1,nf)%P = [(i,i=1,Ndim)]
-      Op_T(1,nf)%g = -Dtau
-      Op_T(1,nf)%alpha = 0.d0
-    enddo
-    call set_bonds()
-    do nf = 1,N_FL
-      call Op_set(Op_T(1,nf))
-    enddo
+    call set_kinetic()
 
     allocate(Op_V(merge(Ndim,0,Ham_U > 0.d0),N_FL))
     do i = 1,size(Op_V,1)
@@ -38,6 +28,102 @@
     enddo
     if (Projector) call Predefined_TrialWaveFunction(Lattice_type, Ndim, List, Invlist, Latt, Latt_unit, &
                                                      Ndim/2, N_FL, WF_L, WF_R)
+  end subroutine
+
+  subroutine set_kinetic()
+    integer :: nf, i
+    allocate(kinetic(Ndim,Ndim,N_FL))
+    kinetic = 0.d0
+    call set_bonds()
+    if (Checkerboard .and. L1 > 2) then
+      call set_checkerboard()
+    else
+      ! On 2x2 the entire torus is already one plaquette.
+      allocate(Op_T(1,N_FL))
+      do nf = 1,N_FL
+        call Op_make(Op_T(1,nf),Ndim)
+        Op_T(1,nf)%P = [(i,i=1,Ndim)]
+        Op_T(1,nf)%O = kinetic(:,:,nf)
+        Op_T(1,nf)%g = -Dtau
+        call Op_set(Op_T(1,nf))
+      enddo
+      deallocate(kinetic)
+    endif
+  end subroutine
+
+  subroutine set_checkerboard()
+    integer :: i, j, color, axis, nlinks, k, n
+    integer :: sites(4), step(2), links(2,2*Ndim)
+    logical :: used(Ndim)
+    logical, allocatable :: pending(:,:)
+
+    ! Distance-two links live on cycles of length L/2, possibly odd.
+    ! Peel off disjoint matchings until all links are covered. Use the
+    ! assembled matrix so coincident paths at L=4 form a single bond.
+    allocate(pending(Ndim,Ndim))
+    pending = .false.
+    do axis = 1,2
+      step = 0
+      step(axis) = 1
+      do i = 1,Ndim
+        j = Latt%nnlist(i,step(1),step(2))
+        j = Latt%nnlist(j,step(1),step(2))
+        if (any(kinetic(i,j,:) /= 0.d0)) pending(min(i,j),max(i,j)) = .true.
+      enddo
+    enddo
+    nlinks = 0
+    do while (any(pending))
+      used = .false.
+      do j = 1,Ndim
+        if (used(j)) cycle
+        do i = 1,j-1
+          if (.not.pending(i,j) .or. used(i)) cycle
+          nlinks = nlinks + 1
+          links(:,nlinks) = [i,j]
+          pending(i,j) = .false.
+          used([i,j]) = .true.
+          exit
+        enddo
+      enddo
+    enddo
+
+    ! Two disjoint plaquette coverings (even/even and odd/odd origins)
+    ! partition all NN bonds. Use a palindromic Strang product with
+    ! full steps on the central covering and half steps elsewhere.
+    n = 2*nlinks + 3*(Ndim/4)
+    allocate(Op_T(n,N_FL))
+    k = 0
+    do i = 1,nlinks
+      k = k + 1
+      call set_block(k,links(:,i),0.5d0)
+      call set_block(n+1-k,links(:,i),0.5d0)
+    enddo
+    do color = 0,1
+      do i = 1,Ndim
+        if (any(modulo(Latt%list(i,1:2),2) /= color)) cycle
+        sites = [i,Latt%nnlist(i,1,0),Latt%nnlist(i,1,1),Latt%nnlist(i,0,1)]
+        k = k + 1
+        if (color == 0) then
+          call set_block(k,sites,0.5d0)
+          call set_block(n+1-k,sites,0.5d0)
+        else
+          call set_block(k,sites,1.d0)
+        endif
+      enddo
+    enddo
+  end subroutine
+
+  subroutine set_block(k,sites,fraction)
+    integer, intent(in) :: k, sites(:)
+    real(kind(0.d0)), intent(in) :: fraction
+    integer :: nf
+    do nf = 1,N_FL
+      call Op_make(Op_T(k,nf),size(sites))
+      Op_T(k,nf)%P = sites
+      Op_T(k,nf)%O = kinetic(sites,sites,nf)
+      Op_T(k,nf)%g = -Dtau*fraction
+      call Op_set(Op_T(k,nf))
+    enddo
   end subroutine
 
   subroutine log_parameters(coupling)
@@ -61,6 +147,7 @@
     open(newunit=unit_info,file=filename,status='unknown',position='append')
     write(unit_info,*) 'Model ', trim(Model)
     write(unit_info,*) 'Spin reconstruction ', allocated(Calc_Fl)
+    write(unit_info,*) 'Checkerboard ', Checkerboard
     write(unit_info,*) 'Square L, N_Phi ', L1, N_Phi
     write(unit_info,*) 'Ham_T, Ham_U, ', coupling_name, Ham_T, Ham_U, coupling
     write(unit_info,*) 'Beta, Dtau, Ltrot ', Beta, Dtau, Ltrot
@@ -83,8 +170,8 @@
       do nf = 1,N_FL
         z = hopping(nf)*phase
         ! Periodic paths can share endpoints on small tori. Retain both.
-        Op_T(1,nf)%O(i,j) = Op_T(1,nf)%O(i,j) + z
-        Op_T(1,nf)%O(j,i) = Op_T(1,nf)%O(j,i) + conjg(z)
+        kinetic(i,j,nf) = kinetic(i,j,nf) + z
+        kinetic(j,i,nf) = kinetic(j,i,nf) + conjg(z)
       enddo
     enddo
   end subroutine
@@ -128,7 +215,12 @@
       do i = 1,Ndim
         GRC(i,i,nf) = 1.d0 + GRC(i,i,nf)
       enddo
-      kin = kin + sum(Op_T(1,nf)%O * GRC(:,:,nf))
+      ! Measure the original hopping, never a single checkerboard factor.
+      if (allocated(kinetic)) then
+        kin = kin + sum(kinetic(:,:,nf) * GRC(:,:,nf))
+      else
+        kin = kin + sum(Op_T(1,nf)%O * GRC(:,:,nf))
+      endif
     enddo
     pot = 0.d0
     part = 0.d0
