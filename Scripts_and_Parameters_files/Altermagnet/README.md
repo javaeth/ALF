@@ -62,3 +62,21 @@ text-output build. An optional argument selects another ALF executable.
 ```sh
 python3 Scripts_and_Parameters_files/Altermagnet/check_optimizations.py
 ```
+
+## Delayed updates
+
+For either model, add these settings to the existing `VAR_QMC` group.
+
+```fortran
+Delayed = .true.
+N_delayed = 8
+```
+
+The default is immediate updates (`Delayed = .false.`). With delayed
+updates, ALF applies accepted single-site changes in batches, flushing
+after `N_delayed` acceptances (default 32) or at the end of each time
+slice. The batch cannot exceed the number of operators being swept.
+This works with both propagation modes and with T3 reconstruction.
+It requires discrete single-site operators and is incompatible with
+sequential MALA. Compare ranks on the target machine because the extra
+work to maintain a batch can outweigh the savings on small lattices.

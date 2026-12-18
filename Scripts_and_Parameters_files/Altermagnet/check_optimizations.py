@@ -16,7 +16,7 @@ OUTPUTS = ("Ener_scal", "Kin_scal", "Pot_scal", "Part_scal",
 
 
 def run(exe, model, size, checkerboard, *, reconstruct=True, projector=False,
-        interaction=4, dt=0.1):
+        interaction=4, dt=0.1, delay=0):
     coupling = "Ham_T3" if model == "t3" else "Ham_T_AM"
     option = f", Reconstruct={reconstruct}" if model == "t3" else ""
     with tempfile.TemporaryDirectory() as tmp:
@@ -26,7 +26,7 @@ def run(exe, model, size, checkerboard, *, reconstruct=True, projector=False,
  ham_name = 'altermagnet-{model}'
 /
 &VAR_QMC
- Nwrap=5, NSweep=2, NBin=2, Ltau=1
+ Nwrap=5, NSweep=2, NBin=2, Ltau=1, Delayed={delay > 0}, N_delayed={delay or 32}
 /
 &VAR_lattice
  L1={size}, L2={size}
@@ -52,6 +52,29 @@ def run(exe, model, size, checkerboard, *, reconstruct=True, projector=False,
         return result
 
 
+def compare(ref, got, context):
+    for file, values in ref.items():
+        if len(values) != len(got[file]) or any(
+            not math.isclose(x, y, abs_tol=1e-8, rel_tol=1e-8)
+            for x, y in zip(values, got[file])
+        ):
+            raise AssertionError((context, file))
+
+
+def check_delayed(exe):
+    # Rank 1 flushes every acceptance. Rank 3 exercises partial batches,
+    # and 32 exceeds the number of sites in this test.
+    for model in ("moritz", "t3"):
+        for cb in (False, True):
+            for projector in (False, True):
+                args = (exe, model, 4, cb)
+                ref = run(*args, projector=projector)
+                for rank in (1, 3, 32):
+                    got = run(*args, projector=projector, delay=rank)
+                    compare(ref, got, (model, cb, projector, rank))
+    print("Delayed and immediate sweeps agree.")
+
+
 def check_reconstruction(exe):
     for size in (2, 4, 6):
         for cb in (False, True):
@@ -59,12 +82,7 @@ def check_reconstruction(exe):
                 args = (exe, "t3", size, cb)
                 ref = run(*args, projector=projector, reconstruct=False)
                 got = run(*args, projector=projector)
-                for file, values in ref.items():
-                    if len(values) != len(got[file]) or any(
-                        not math.isclose(x, y, abs_tol=1e-8, rel_tol=1e-8)
-                        for x, y in zip(values, got[file])
-                    ):
-                        raise AssertionError((size, cb, projector, file))
+                compare(ref, got, (size, cb, projector))
     print("T3 reconstruction agrees with explicit spins.")
 
 
@@ -86,3 +104,4 @@ if __name__ == "__main__":
     binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE.parents[1] / "Prog/ALF.out"
     check_reconstruction(binary)
     check_splitting(binary)
+    check_delayed(binary)
