@@ -16,7 +16,7 @@ OUTPUTS = ("Ener_scal", "Kin_scal", "Pot_scal", "Part_scal",
 
 
 def run(exe, model, size, checkerboard, *, reconstruct=True, projector=False,
-        interaction=4, dt=0.1, delay=0):
+        interaction=4, dt=0.1, delay=0, real=True, wrap=5, symm=True):
     coupling = "Ham_T3" if model == "t3" else "Ham_T_AM"
     option = f", Reconstruct={reconstruct}" if model == "t3" else ""
     with tempfile.TemporaryDirectory() as tmp:
@@ -26,14 +26,14 @@ def run(exe, model, size, checkerboard, *, reconstruct=True, projector=False,
  ham_name = 'altermagnet-{model}'
 /
 &VAR_QMC
- Nwrap=5, NSweep=2, NBin=2, Ltau=1, Delayed={delay > 0}, N_delayed={delay or 32}
+ Nwrap={wrap}, NSweep=2, NBin=2, Ltau=1, Delayed={delay > 0}, N_delayed={delay or 32}
 /
 &VAR_lattice
  L1={size}, L2={size}
 /
 &VAR_Model_Generic
  N_Phi={size*size//2}, Dtau={dt}, Beta=1, Theta=1,
- Projector={projector}, Checkerboard={checkerboard}
+ Projector={projector}, Checkerboard={checkerboard}, Real_Arithmetic={real}, Symm={symm}
 /
 &VAR_Altermagnet
  Ham_T=1, Ham_U={interaction}, {coupling}=0.5{option}
@@ -42,7 +42,10 @@ def run(exe, model, size, checkerboard, *, reconstruct=True, projector=False,
         subprocess.run([exe], cwd=path, check=True, stdout=subprocess.DEVNULL,
                        env=dict(os.environ, OMP_NUM_THREADS="1", MKL_NUM_THREADS="1",
                                 OPENBLAS_NUM_THREADS="1"))
-        result = {}
+        active = re.search(r"Real arithmetic active\s*:\s*([TF])", (path / "info").read_text())
+        if not active or (active[1] == "T") != (real and not projector):
+            raise AssertionError(("Unexpected arithmetic", model, projector, real))
+        result = {"confout_0": (path / "confout_0").read_bytes()}
         for file in OUTPUTS:
             text = (path / file).read_text()
             values = list(map(float, NUMBER.findall(text)))
@@ -54,11 +57,33 @@ def run(exe, model, size, checkerboard, *, reconstruct=True, projector=False,
 
 def compare(ref, got, context):
     for file, values in ref.items():
+        if file == "confout_0":
+            if values != got[file]:
+                raise AssertionError((context, file))
+            continue
         if len(values) != len(got[file]) or any(
             not math.isclose(x, y, abs_tol=1e-8, rel_tol=1e-8)
             for x, y in zip(values, got[file])
         ):
             raise AssertionError((context, file))
+
+
+def check_arithmetic(exe):
+    # Include partial final stabilization intervals and explicit T3 spins.
+    for model in ("moritz", "t3"):
+        for size, cb, options in [
+            (2, False, {}),
+            (4, True, {"delay": 3, "wrap": 4}),
+            (4, False, {"delay": 8, "symm": False}),
+            (6, True, {"reconstruct": False}),
+            (4, False, {"interaction": 0}),
+            (4, True, {"projector": True}),
+        ]:
+            args = (exe, model, size, cb)
+            ref = run(*args, real=False, **options)
+            got = run(*args, **options)
+            compare(ref, got, (model, size, cb, options))
+    print("Real and complex measurements agree and final configurations match byte for byte.")
 
 
 def check_delayed(exe):
@@ -102,6 +127,7 @@ def check_splitting(exe):
 
 if __name__ == "__main__":
     binary = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE.parents[1] / "Prog/ALF.out"
+    check_arithmetic(binary)
     check_reconstruction(binary)
     check_splitting(binary)
     check_delayed(binary)
