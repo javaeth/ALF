@@ -38,6 +38,7 @@
     call real_configure(Real_Arithmetic,kinetic,Ham_U)
     if (Checkerboard .and. L1 > 2) then
       call set_checkerboard()
+      if (real_active) deallocate(kinetic)
     else
       ! On 2x2 the entire torus is already one plaquette.
       allocate(Op_T(1,N_FL))
@@ -46,7 +47,7 @@
         Op_T(1,nf)%P = [(i,i=1,Ndim)]
         Op_T(1,nf)%O = kinetic(:,:,nf)
         Op_T(1,nf)%g = -Dtau
-        call Op_set(Op_T(1,nf))
+        if (.not.real_active) call Op_set(Op_T(1,nf))
       enddo
       deallocate(kinetic)
     endif
@@ -123,7 +124,7 @@
       Op_T(k,nf)%P = sites
       Op_T(k,nf)%O = kinetic(sites,sites,nf)
       Op_T(k,nf)%g = -Dtau*fraction
-      call Op_set(Op_T(k,nf))
+      if (.not.real_active) call Op_set(Op_T(k,nf))
     enddo
   end subroutine
 

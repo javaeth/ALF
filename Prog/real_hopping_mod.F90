@@ -36,6 +36,13 @@ contains
         end associate
       enddo
     enddo
+    ! Real hopping only uses Op_make, so release its two input arrays
+    ! after conversion. No complex eigensystem was allocated by Op_set.
+    do f=1,size(Op_T,2)
+      do k=1,size(Op_T,1)
+        deallocate(Op_T(k,f)%O,Op_T(k,f)%P)
+      enddo
+    enddo
   end subroutine
 
   subroutine hopping_clear()
@@ -66,29 +73,67 @@ contains
             call dgemm('N','N',Ndim,Ndim,Ndim,1.d0,g,Ndim,b%h(:,:,s),Ndim,0.d0,scratch,Ndim)
           endif
           g=scratch
-        else if (size(b%site)==4) then
-          call local_hop(g,b%h(:,:,s),b%site,4,left)
         else
-          call local_hop(g,b%h(:,:,s),b%site,2,left)
+          call local_hop(g,b%h(:,:,s),b%site,left)
         endif
       end associate
     enddo
   end subroutine
 
-  subroutine local_hop(g,h,p,m,left)
-    integer, intent(in) :: m,p(m)
+  ! Keep the two small kernels at fixed size so the compiler can unroll
+  ! the dot products without invoking a general MATMUL for every site.
+  subroutine local_hop(g,h,p,left)
+    integer, intent(in) :: p(:)
     logical, intent(in) :: left
-    real(dp), intent(in) :: h(m,m)
+    real(dp), intent(in) :: h(:,:)
     real(dp), intent(inout) :: g(Ndim,Ndim)
-    integer i
-    if (left) then
-      do i=1,Ndim
-        g(p,i)=matmul(h,g(p,i))
-      enddo
+    integer i,j,k,l
+    i=p(1)
+    j=p(2)
+    if (size(p)==2) then
+      if (left) then
+        call pair(g(i,:),g(j,:),h)
+      else
+        call pair(g(:,i),g(:,j),h)
+      endif
     else
-      do i=1,Ndim
-        g(i,p)=matmul(h,g(i,p))
-      enddo
+      k=p(3)
+      l=p(4)
+      if (left) then
+        call plaquette(g(i,:),g(j,:),g(k,:),g(l,:),h)
+      else
+        call plaquette(g(:,i),g(:,j),g(:,k),g(:,l),h)
+      endif
     endif
+  end subroutine
+
+  subroutine pair(a,b,h)
+    real(dp), intent(inout) :: a(:),b(:)
+    real(dp), intent(in) :: h(2,2)
+    integer i
+    real(dp) x,y
+    do i=1,Ndim
+      x=a(i)
+      y=b(i)
+      a(i)=h(1,1)*x+h(1,2)*y
+      b(i)=h(2,1)*x+h(2,2)*y
+    enddo
+  end subroutine
+
+  subroutine plaquette(a,b,c,d,h)
+    real(dp), intent(inout) :: a(:),b(:),c(:),d(:)
+    real(dp), intent(in) :: h(4,4)
+    integer i
+    real(dp) x,y,z,w
+    do i=1,Ndim
+      x=a(i)
+      y=b(i)
+      z=c(i)
+      w=d(i)
+      a(i)=h(1,1)*x+h(1,2)*y+h(1,3)*z+h(1,4)*w
+      b(i)=h(2,1)*x+h(2,2)*y+h(2,3)*z+h(2,4)*w
+      c(i)=h(3,1)*x+h(3,2)*y+h(3,3)*z+h(3,4)*w
+      d(i)=h(4,1)*x+h(4,2)*y+h(4,3)*z+h(4,4)*w
+    enddo
   end subroutine
 end module

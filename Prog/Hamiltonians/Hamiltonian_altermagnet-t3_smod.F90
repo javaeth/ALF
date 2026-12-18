@@ -24,7 +24,7 @@
 !     - We require the preservation of the above copyright notice and this license in all original files.
 !
 submodule (Hamiltonian_main) ham_altermagnet_t3_smod
-  use real_altermagnet_mod, only: real_configure
+  use real_altermagnet_mod, only: real_configure,real_active
   use Operator_mod
   use Lattices_v3
   use Predefined_Lattices

@@ -1056,7 +1056,7 @@ Program Main
             call Op_clear(Op_V(n,nf),Op_V(n,nf)%N)
           enddo
           do n = 1, size(OP_T,1)
-            call Op_clear(Op_T(n,nf),Op_T(n,nf)%N)
+            if (.not.real_active) call Op_clear(Op_T(n,nf),Op_T(n,nf)%N)
           enddo
         enddo
 
