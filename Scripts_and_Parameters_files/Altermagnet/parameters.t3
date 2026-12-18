@@ -1,0 +1,15 @@
+&VAR_ham_name
+ ham_name = 'altermagnet-t3'
+/
+&VAR_QMC
+ Nwrap = 5, NSweep = 2, NBin = 2, Ltau = 1
+/
+&VAR_lattice
+ L1 = 4, L2 = 4
+/
+&VAR_Model_Generic
+ N_Phi = 8, Dtau = 0.1, Beta = 1.0
+/
+&VAR_Altermagnet
+ Ham_T = 1.0, Ham_U = 4.0, Ham_T3 = 0.25
+/
