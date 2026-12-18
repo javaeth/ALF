@@ -71,9 +71,10 @@ if __name__ == '__main__':
     if args.create_hamiltonians_interface:
         hamiltonians_interface_str = 'interface\n'
         for ham_name, ham_file in zip(ham_names, ham_files):
+            identifier = ham_name.replace('-', '_')
             hamiltonians_interface_str = f'''{hamiltonians_interface_str}
-                module subroutine Ham_Alloc_{ham_name}()
-                end subroutine Ham_Alloc_{ham_name}
+                module subroutine Ham_Alloc_{identifier}()
+                end subroutine Ham_Alloc_{identifier}
             '''
         hamiltonians_interface_str = f'''{hamiltonians_interface_str}\nend interface'''
         with open('Hamiltonians_interface.h', 'w', encoding='UTF-8') as f:
@@ -82,9 +83,10 @@ if __name__ == '__main__':
     if args.create_hamiltonians_case:
         hamiltonians_case_str = ''
         for ham_name, ham_file in zip(ham_names, ham_files):
+            identifier = ham_name.replace('-', '_')
             hamiltonians_case_str = f'''{hamiltonians_case_str}
                 Case ('{ham_name.upper()}')
-                    call Ham_Alloc_{ham_name}'''
+                    call Ham_Alloc_{identifier}'''
         with open('Hamiltonians_case.h', 'w', encoding='UTF-8') as f:
             f.write(hamiltonians_case_str)
 
