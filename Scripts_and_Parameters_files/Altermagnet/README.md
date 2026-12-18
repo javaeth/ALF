@@ -35,6 +35,25 @@ For projector runs set `Projector = .true.` and specify `Theta` in
 `VAR_Model_Generic`. ALF's standard square-lattice trial state has L²/2
 particles per spin and a small boundary twist. The propagation uses π flux.
 
+## Real arithmetic
+
+Both models default to `Real_Arithmetic = .true.` in `VAR_Model_Generic`.
+At π flux the hopping phases are real up to roundoff. Sequential
+finite-temperature sweeps use double-precision real hopping, field
+updates, pivoted QR stabilization and measurements, including `Ltau = 1`.
+ALF keeps the existing field and observable file formats. Check
+`Real arithmetic active` in `info` to see which solver ran.
+
+Projector calculations retain the complex trial-state twist. Global
+updates, Langevin, HMC, MALA and replica exchange also use the complex
+solver. Set `Real_Arithmetic = .false.` to select it explicitly, for
+example when reproducing an earlier run with the same build and seeds.
+
+Changing solvers changes floating-point rounding. Real measurements
+have exactly zero imaginary part. Compare observables numerically even
+when `confout_0` matches byte for byte. A proposal very close to the
+acceptance threshold can eventually produce different trajectories.
+
 ## Propagation options
 
 For T3, `Reconstruct = .true.` in `VAR_Altermagnet` is the default.
