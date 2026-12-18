@@ -109,7 +109,9 @@ contains
   end subroutine
 
   subroutine set_bonds()
-    if (Reconstruct) then
+    ! On 2x2 the standard twisted trial Hamiltonian has a degenerate
+    ! Fermi level. Its occupied subspace need not respect particle-hole symmetry.
+    if (Reconstruct .and. .not.(Projector .and. L1 == 2)) then
       allocate(Calc_Fl(N_FL),parity(Ndim))
       Calc_Fl = [.true.,.false.]
       parity = (-1.d0)**modulo(Latt%list(:,1)+Latt%list(:,2),2)
