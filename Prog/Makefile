@@ -39,7 +39,7 @@ main.o: git.h
 git.h: $(wildcard ../.git/HEAD ../.git/index) $(SRCS)
 	./Git_config.sh
 
-.parse_parameters: Hamiltonians.list $(HAM_LIST_D)
+.parse_parameters: Hamiltonians.list $(HAM_LIST_D) $(shell ./parse_ham.py --print_src_list)
 	@echo "Parsing Hamiltonian parameters"
 	./parse_ham.py --create_read_write_par
 	@touch $@

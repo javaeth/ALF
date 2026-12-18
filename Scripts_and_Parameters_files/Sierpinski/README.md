@@ -29,6 +29,31 @@ ham_h0 = 0.0
 /
 ```
 
+## Site-diagonal Green functions
+
+For the Hubbard model on the gasket or either carpet, set `Ltau = 1` in
+`&VAR_QMC` and `Green_local_only = .true.` in `&VAR_Hubbard`. The default
+is false. The flag has no effect with `Ltau = 0`. Use a fresh run directory
+when switching modes so that the time-displaced files cover the same bins.
+
+This mode accumulates only the flavor-averaged onsite forward propagators
+`GT0(i,i,:)`. Each bin retains the sign and every site at every time point.
+It leaves scalar, local equal-time and full equal-time measurements intact.
+The propagator itself still uses full matrices. The time-displaced observable
+storage and output scale as sites × time points.
+
+In the legacy format, each `Green_localtau` bin starts with the sign, number
+of sites, one unit cell, number of time points and time step. Skip the cell
+coordinate line, then read one complex number per line with site varying
+fastest, in the same site order as `SpinZ_local`. The first point is τ = 0.
+For projective runs the measurement window is `Beta`, independent of `Theta`.
+
+To compare two same-seed runs, use
+`python3 compare_green_tau.py FULL_DIR LOCAL_DIR`. This checks the raw headers
+and diagonal records without rounding them. Different MPI summation orders
+can change low bits when message sizes change. Keep the executable, ranks,
+seeds, and MPI reduction algorithm fixed for a bitwise test.
+
 ## Scripts
 
 | Script | Purpose |

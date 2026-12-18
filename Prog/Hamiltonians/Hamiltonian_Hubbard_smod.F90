@@ -187,6 +187,7 @@
       logical               :: Mz         = .true.   ! When true, sets the M_z-Hubbard model: Nf=2, demands that N_sun is even, HS field couples to the z-component of magnetization; otherwise, HS field couples to the density
       logical               :: Continuous = .false.  ! Uses (T: continuous; F: discrete) HS transformation
       real(Kind=Kind(0.d0)) :: ham_U_trial = 0.d0    ! Sierpinski projective: U of the self-consistent Hartree-Fock trial wave function (0: U=0 Slater determinant; carpets need > 0)
+      logical               :: Green_local_only = .false. ! Sierpinski: keep only onsite Green functions for Ltau=1
       Integer               :: N_part_Sierp = 0      ! Sierpinski projective, Mz = .F.: particles per spin (0: N_A, flat band full)
       !#PARAMETERS END#
 
@@ -771,6 +772,13 @@
           N = 0
           If (abs(ham_h0) >= Eps_small ) N = 1
           If (Is_Sierpinski_lattice(str_to_upper(Lattice_type))) N = 3
+          If (Green_local_only .and. Ltau == 1) then
+             If (N /= 3) then
+                Write(error_unit,*) "Green_local_only requires a Sierpinski lattice"
+                Call Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
+             N = 4
+          endif
           If (N > 0) then
             Allocate ( Obs_local(N) )
             Channel = "--"
@@ -782,6 +790,13 @@
                   Filename = "Den"
                case (3)
                   Filename = "Docc"
+               case (4)
+                  Filename = "Green"
+                  Channel = "P"
+                  If (Projector) Channel = "T0"
+                  Nt = Ltrot + 1 - 2*Thtrot
+                  Call Obser_Latt_Local_make(Obs_local(I), Nt, Filename, Latt, Latt_unit, Channel, dtau)
+                  cycle
                end select
                Call Obser_Latt_Local_make(Obs_local(I), 1, Filename, Latt, Latt_unit, Channel, dtau)
             enddo
@@ -815,7 +830,7 @@
                 Call Obser_Latt_make(Obs_eq(6), Nt, Filename, Latt, Latt_unit, Channel, dtau)
              endif
 
-             If (Ltau == 1) then
+             If (Ltau == 1 .and. .not. Green_local_only) then
                 ! Time-displaced correlators
                 Allocate ( Obs_tau(5) )
                 Do I = 1,Size(Obs_tau,1)
@@ -861,7 +876,7 @@
                 Call Obser_Latt_make(Obs_eq(4), Nt, Filename, Latt, Latt_unit, Channel, dtau)
              endif
 
-             If (Ltau == 1) then
+             If (Ltau == 1 .and. .not. Green_local_only) then
                 ! Time-displaced correlators
                 Allocate ( Obs_tau(3) )
                 Do I = 1,Size(Obs_tau,1)
@@ -986,6 +1001,8 @@
           If (allocated(Obs_local)) then
             ! Compute local observables.
             Do I = 1,Size(Obs_local,1)
+               ! Time-displaced bins are normalized separately in ObserT.
+               If (Size(Obs_local(I)%Obs_Latt,2) > 1) cycle
                Obs_local(I)%N         =  Obs_local(I)%N + 1
                Obs_local(I)%Ave_sign  =  Obs_local(I)%Ave_sign + Real(ZS,kind(0.d0))
             Enddo
@@ -1075,11 +1092,32 @@
           Real    (Kind=Kind(0.d0)), INTENT(IN) :: Mc_step_weight
           
           !Locals
-          Complex (Kind=Kind(0.d0)) :: ZP, ZS
+          Complex (Kind=Kind(0.d0)) :: ZP, ZS, Z
+          Integer :: i, nf, no
 
           ZP = PHASE/Real(Phase, kind(0.D0))
           ZS = Real(Phase, kind(0.D0))/Abs(Real(Phase, kind(0.D0)))
           ZS = ZS * Mc_step_weight
+
+          If (Green_local_only) then
+             ! One unit cell, one orbital per site. Match Predefined_Obs_tau_Green_measure.
+             Associate (obs => Obs_local(4))
+                If (NT == 0) then
+                   obs%N = obs%N + 1
+                   obs%Ave_sign = obs%Ave_sign + real(ZS,kind(0.d0))
+                endif
+                Do i = 1,Ndim
+                   no = List(i,2)
+                   Z = cmplx(0.d0,0.d0,kind(0.d0))
+                   Do nf = 1,N_FL
+                      Z = Z + GT0(i,i,nf)
+                   enddo
+                   Z = Z * cmplx(1.d0/dble(N_FL),0.d0,kind(0.d0))
+                   obs%Obs_Latt(1,NT+1,no) = obs%Obs_Latt(1,NT+1,no) + Z*ZP*ZS
+                enddo
+             End Associate
+             return
+          endif
 
           ! Standard two-point correlations
 

@@ -168,8 +168,8 @@
          Type(Unit_cell),   Intent(INOUT), target :: Latt_unit
          Character(len=*),  Intent(IN)         :: Channel
          Real(Kind=Kind(0.d0)),  Intent(IN)    :: dtau
-         If (Nt > 1) then
-            write(error_unit,*) "Nt > 1 not yet implemented for local observables"
+         If (Nt < 1) then
+            write(error_unit,*) "Local observables require at least one time slice"
             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
          endif
          Allocate (Obs%Obs_Latt(Latt%N, Nt, Latt_unit%Norb))

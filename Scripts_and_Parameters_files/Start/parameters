@@ -123,6 +123,7 @@ ham_chem   = 0.d0           ! Chemical potential
 ham_U      = 4.d0           ! Hubbard interaction
 ham_h0     = 0.d0           ! Pinning field
 ham_U_trial = 0.d0          ! Sierpinski projective: U of the self-consistent HF trial (0: U=0 determinant; carpets need > 0)
+Green_local_only = .false.  ! Sierpinski with Ltau=1: write only Green_localtau for time-displaced data
 N_part_Sierp = 0            ! Sierpinski projective, Mz = .F.: particles per spin (0: N_A)
 ham_T2     = 1.d0           ! For bilayer systems
 ham_U2     = 4.d0           ! For bilayer systems
