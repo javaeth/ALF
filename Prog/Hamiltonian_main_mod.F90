@@ -137,9 +137,7 @@
     
     private
     public :: Alloc_Ham, ham_base, ham, LOG_T0_REJECTED, Validate_Ham_Variables
-#ifdef __PGI
     public :: Obs_scal, Obs_eq, Obs_tau
-#endif
       
       ! Sentinel value for rejected global moves in log scale
       Real (Kind=Kind(0.d0)), parameter :: LOG_T0_REJECTED = -huge(1.d0)
