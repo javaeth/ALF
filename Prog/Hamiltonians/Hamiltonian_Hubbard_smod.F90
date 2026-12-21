@@ -186,7 +186,8 @@
       real(Kind=Kind(0.d0)) :: ham_h0     = 0.d0     ! Pinning field strength. Local magnetic field on site i=0, orbital=1
       logical               :: Mz         = .true.   ! When true, sets the M_z-Hubbard model: Nf=2, demands that N_sun is even, HS field couples to the z-component of magnetization; otherwise, HS field couples to the density
       logical               :: Continuous = .false.  ! Uses (T: continuous; F: discrete) HS transformation
-      real(Kind=Kind(0.d0)) :: ham_U_trial = 0.d0    ! Sierpinski projective: U of the self-consistent Hartree-Fock trial wave function (0: U=0 Slater determinant; carpets need > 0)
+      real(Kind=Kind(0.d0)) :: ham_U_trial = 0.d0    ! Sierpinski projective: Hartree-Fock trial interaction
+      real(Kind=Kind(0.d0)) :: Carpet_trial_delta = 0.d0 ! Spin-independent trial bond modulation
       logical               :: Green_local_only = .false. ! Sierpinski: keep only onsite Green functions for Ltau=1
       Integer               :: N_part_Sierp = 0      ! Sierpinski projective, Mz = .F.: particles per spin (0: N_A, flat band full)
       !#PARAMETERS END#
@@ -248,6 +249,16 @@
 
           ! From dynamically generated file "Hamiltonian_Hubbard_read_write_parameters.F90"
           call read_parameters()
+
+          If (Carpet_trial_delta /= 0.d0) then
+             If (.not. Projector .or. .not. Mz .or. N_FL /= 2 .or. ham_U_trial /= 0.d0 .or. &
+                  & Carpet_trial_delta <= 0.d0 .or. Carpet_trial_delta >= 1.d0 .or. &
+                  & (str_to_upper(Lattice_type) /= 'SIERPINSKI_CARPET' .and. &
+                  &  str_to_upper(Lattice_type) /= 'SIERPINSKI_CARPET_VERTEX')) then
+                Write(error_unit,*) 'Require a projector carpet, Mz=T, N_FL=2, ham_U_trial=0 and 0 < Carpet_trial_delta < 1'
+                CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+             endif
+          endif
 
           Thtrot = 0
           Ltrot = nint(beta/dtau)
@@ -351,6 +362,7 @@
                    Write(unit_info,*) 'Trial sector  : N_up = N_dn = ', Sierpinski_N_part_spin()
                 elseif (Projector) then
                    Write(unit_info,*) 'Trial sector  : N_up = N_A, N_dn = N_B'
+                   If (Carpet_trial_delta > 0.d0) Write(unit_info,*) 'Singlet trial bond modulation: ', Carpet_trial_delta
                    Write(unit_info,*) 'HF trial U    : ', ham_U_trial
                    if (abs(ham_U_trial) >= Eps_small) then
                       Write(unit_info,*) 'HF iterations : ', HF_iter
@@ -528,7 +540,7 @@
 !> iterated with linear mixing. This is the ferrimagnetic mean-field state,
 !> which has a much larger overlap with the ground state at large U.
 !> Carpets (N_A = N_B): the sector is half filling, N_up = N_dn = M/2. The
-!> U=0 shell is open (zero modes), so ham_U_trial > 0 is required; the HF
+!> U=0 shell is open. Use Carpet_trial_delta > 0 for a singlet or ham_U_trial > 0 for HF. The HF
 !> iteration starts from a Neel seed, n_{i,up/dn} = 1/2 +/- e_i/4, which
 !> gives the antiferromagnetic mean-field state with a gap at the Fermi level.
 !--------------------------------------------------------------------
@@ -541,7 +553,7 @@
           Type(Operator), dimension(:,:), allocatable :: Op_tmp
           Type(Hopping_Matrix_type), allocatable      :: Hop_tmp(:)
           Real (Kind=Kind(0.d0)) :: T_vec(N_FL), Chem_vec(N_FL), Phi_vec(N_FL)
-          Integer                :: N_part_fl(2), N_Phi_vec(N_FL), nf, Np, it, i
+          Integer                :: N_part_fl(2), N_Phi_vec(N_FL), nf, Np, it, i, j, b
 
           Complex (Kind=Kind(0.d0)), allocatable :: H0(:,:,:), H(:,:), U_hf(:,:,:)
           Real    (Kind=Kind(0.d0)), allocatable :: E_hf(:,:), n_hf(:,:), n_new(:,:)
@@ -577,10 +589,27 @@
           Deallocate (Op_tmp)
           Call Predefined_hoppings_clear(Hop_tmp)
 
+          ! Break spatial degeneracies only in the trial determinant. Keep real
+          ! A-B hoppings and particle-hole symmetry. No simulation RNG draws.
+          If (Carpet_trial_delta > 0.d0) then
+             do b = 1, G%N_bonds
+                i = G%bond(b,1)
+                j = G%bond(b,2)
+                H0(i,j,1) = H0(i,j,1) * (1.d0 + Carpet_trial_delta * sin(dble(b)**2))
+                H0(j,i,1) = conjg(H0(i,j,1))
+             enddo
+          endif
+
           ! U = 0 determinant and its densities
           do nf = 1, N_FL
              H = H0(:,:,nf)
-             Call Diag(H, U_hf(:,:,nf), E_hf(:,nf))
+             If (Carpet_trial_delta > 0.d0 .and. nf == 2) then
+                ! Doubly occupy exactly the same spatial orbitals.
+                U_hf(:,:,2) = U_hf(:,:,1)
+                E_hf(:,2) = E_hf(:,1)
+             else
+                Call Diag(H, U_hf(:,:,nf), E_hf(:,nf))
+             endif
              n_hf(:,nf) = sum(abs(U_hf(:,1:N_part_fl(nf),nf))**2, dim=2)
           enddo
 
@@ -626,7 +655,7 @@
              endif
              If (E_hf(Np+1,nf) - E_hf(Np,nf) < 1.d-6) then
                 Write(error_unit,*) 'Ham_Trial_Sierpinski: open shell, degenerate trial for N = ', Np, &
-                     &              ' in flavor ', nf, '. Choose a closed-shell filling, or ham_U_trial > 0 (Mz = .T.).'
+                     &              ' in flavor ', nf, '. Check trial filling, ham_U_trial or Carpet_trial_delta.'
                 CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
              endif
              Call WF_alloc(WF_L(nf), Ndim, Np)

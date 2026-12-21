@@ -90,7 +90,11 @@ Two lattice versions of the Sierpinski carpet (Hausdorff dimension $\ln 8/\ln 3\
 * Sites `1..N_A` are sublattice A, $(x+y)$ even, and the rest are B. Each sublattice is in row-major order. Both versions have $N_A=N_B$, so there is no Lieb ferrimagnet, and $S=0$.
 * `Checkerboard = .T.` uses four commuting families: x-bonds at even or odd $x$, and y-bonds at even or odd $y$.
 * `ham_chem = 0` is half filling, which is sign-free.
-* `Projector = .T.` needs `Mz = .T.` and `ham_U_trial > 0`. The U=0 spectrum has zero modes (dual: 2, 4, 20; vertex: 4, 8, 16 for $n=1,2,3$), so the half-filled U=0 determinant is degenerate, and `ham_U_trial = 0` stops with an open-shell error. The HF trial starts from a Néel seed. It breaks spin symmetry, so `Theta` must be large compared with the inverse spin gap. Check `SpinT` / $\langle\mathbf S_{\rm tot}^2\rangle\to0$.
+* At half filling the free shell is open. The dual carpet has 2, 4 and 20 zero modes for generations 1–3 and the vertex carpet has 4, 8 and 16. For projector runs with `Mz = .T.` and `N_FL = 2`, select one of the following trial states.
+  * For the Néel Hartree–Fock state use `ham_U_trial > 0` and leave `Carpet_trial_delta = 0` (default). Check restoration of spin symmetry as the projection length grows.
+  * For a spin singlet use `ham_U_trial = 0.d0` and `Carpet_trial_delta = 0.01d0` in `&VAR_Hubbard`. Trial hopping on bond b (one-based graph order) is multiplied by `1 + Carpet_trial_delta * sin(b**2)`. The perturbation is deterministic, real, bipartite and applied only to the trial matrix. Both spins fill the same lowest half of its orbitals. Physical hopping and Monte Carlo random numbers are unchanged.
+  * A nonzero amplitude must lie strictly between 0 and 1. Check the trial gap printed in `info`. The open-shell guard rejects gaps below 1e-6. A singlet can retain spatial bias from the trial bonds. Compare energies and spin correlations across projection lengths and trial states before inferring convergence.
+* To test a serial build, run `python3 Scripts_and_Parameters_files/Sierpinski/check_carpet_singlet.py Prog/ALF.out` from the repository root. The test compares four free generation-2 runs to independent finite-projection calculations and checks local magnetization and total spin.
 * The observables are the same as on the gasket: `SpinZ/Den/Docc_local`, full $M\times M$ `*_eq` matrices, and `Pair_eq`. `sierpinski_analysis.py` reads the lattice type from `RUN_DIR/parameters`.
 
 ```
