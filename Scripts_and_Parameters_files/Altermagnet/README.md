@@ -32,21 +32,51 @@ one forward path per axis and range, plus its Hermitian conjugate. On a
 add. Use L ≥ 6 for distinct third neighbors in opposite directions.
 
 For projector runs set `Projector = .true.` and specify `Theta` in
-`VAR_Model_Generic`. ALF's standard square-lattice trial state has L²/2
-particles per spin and a small boundary twist. The propagation uses π flux.
+`VAR_Model_Generic`. `Trial` in `VAR_Altermagnet` selects the trial state,
+which always has L²/2 particles per spin:
+
+| `Trial` | State |
+| --- | --- |
+| `square` (default) | ALF's standard zero-flux state with a small boundary twist |
+| `dimer` | π-flux hopping with x bonds modulated by `Trial_delta` |
+| `afm` | π-flux hopping with a staggered field `Trial_delta` along z |
+
+`square` is a poor match for the π-flux hopping and gives a worse sign.
+For L = 4n the periodic π-flux hopping has zero modes at half filling, so
+`Trial_delta` picks one state out of a degenerate set. Compare `dimer` and
+`afm` at increasing `Theta` before trusting ground-state values there.
+
+## Decoupling axis and point defect
+
+The fields couple to the spin along `Spin_axis` in `VAR_Altermagnet`, `z`
+(default) or `x`. With `x` both spins share one determinant of size 2L².
+This is slower but free of a sign problem at finite temperature and with
+the `dimer` trial state. Correlations of the spin component transverse to
+the fields can have fat tails, so measure `SpinZ` with `z` and `SpinXY`
+with `x`. `Mz = .false.` couples the fields to the density instead and
+uses the complex solver.
+
+`Ham_h` ≠ 0 adds a point defect exp(±h m) with m = 2S along `Spin_axis` on
+site 1 and one time slice, summed over both signs. The response goes to
+`SpinZ_localtau` or `SpinX_localtau`. These runs skip the equal-time
+correlations, which the defect distorts.
+
+With `Ltau = 1`, each sweep appends one line to `Chi_sweep`: the sign, χ_Z
+and χ_XY at (π,π), the same two at the neighboring momenta, and the
+equal-time S_Z and S_XY at (π,π).
 
 ## Real arithmetic
 
 Both models default to `Real_Arithmetic = .true.` in `VAR_Model_Generic`.
 At π flux the hopping phases are real up to roundoff. Sequential
-finite-temperature sweeps use double-precision real hopping, field
-updates, pivoted QR stabilization and measurements, including `Ltau = 1`.
+finite-temperature and projector sweeps use double-precision real hopping,
+field updates, QR stabilization and measurements, including `Ltau = 1`.
 ALF keeps the existing field and observable file formats. Check
 `Real arithmetic active` in `info` to see which solver ran.
 
-Projector calculations retain the complex trial-state twist. Global
-updates, Langevin, HMC, MALA and replica exchange also use the complex
-solver. Set `Real_Arithmetic = .false.` to select it explicitly, for
+Projector runs with `Trial = 'square'` retain its complex twist and use
+the complex solver, as do runs with `Mz = .false.`. Global updates,
+Langevin, HMC, MALA and replica exchange also use the complex solver. Set `Real_Arithmetic = .false.` to select it explicitly, for
 example when reproducing an earlier run with the same build and seeds.
 
 Changing solvers changes floating-point rounding. Real measurements

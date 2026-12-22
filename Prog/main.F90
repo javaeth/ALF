@@ -1029,6 +1029,7 @@ Program Main
         if (real_active) then
            call real_finish()
            deallocate(Stab_nt)
+           if (Projector) deallocate(WF_R,WF_L)
         else
         DO nf_eff = 1, N_FL_eff
            CALL udvl(nf_eff)%dealloc

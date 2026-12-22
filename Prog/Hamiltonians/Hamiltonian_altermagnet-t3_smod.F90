@@ -25,12 +25,14 @@
 !
 submodule (Hamiltonian_main) ham_altermagnet_t3_smod
   use real_altermagnet_mod, only: real_configure,real_active
+  use real_measure_mod, only: measure_slice,measure_defect,correlations_mixed
   use Operator_mod
   use Lattices_v3
   use Predefined_Lattices
   use Predefined_Hoppings, only: Generic_hopping
-  use Predefined_Int, only: Predefined_Int_U_MZ
+  use Predefined_Int, only: Predefined_Int_U_MZ, Predefined_Int_U_SUN
   use Predefined_Trial, only: Predefined_TrialWaveFunction
+  use WaveFunction_mod, only: WF_alloc
   use Predefined_Obs
   implicit none
 
@@ -40,6 +42,7 @@ submodule (Hamiltonian_main) ham_altermagnet_t3_smod
     procedure, nopass :: Alloc_obs
     procedure, nopass :: Obser
     procedure, nopass :: ObserT
+    procedure, nopass :: S0
     procedure, nopass :: weight_reconstruction
     procedure, nopass :: GR_reconstruction
     procedure, nopass :: GRT_reconstruction
@@ -67,6 +70,11 @@ submodule (Hamiltonian_main) ham_altermagnet_t3_smod
   !#PARAMETERS END#
 
   !#PARAMETERS START# VAR_Altermagnet
+  logical :: Mz = .true.  ! .true.: couple fields to the spin along Spin_axis, .false.: to the density
+  character(len=64) :: Spin_axis = 'z'  ! Axis of the auxiliary field and of the point defect: z or x
+  real(kind(0.d0)) :: Ham_h = 0.d0  ! Point defect exp(+-h m_1) on one time slice, m = 2 S along Spin_axis
+  character(len=64) :: Trial = 'square'  ! Projector trial state: square, dimer or afm
+  real(kind(0.d0)) :: Trial_delta = 0.01d0  ! Dimerization or staggered field of the trial state
   real(kind(0.d0)) :: Ham_T = 1.d0
   real(kind(0.d0)) :: Ham_U = 4.d0
   real(kind(0.d0)) :: Ham_T3 = 0.d0
@@ -79,6 +87,9 @@ submodule (Hamiltonian_main) ham_altermagnet_t3_smod
   type(Lattice), target :: Latt
   type(Unit_cell), target :: Latt_unit
   integer, allocatable :: List(:,:), Invlist(:,:)
+  integer :: Ns           ! Lattice sites. Ndim = 2 Ns when the x axis mixes both spins
+  integer :: nt_defect    ! Time slice of the point defect
+  logical :: mixed        ! Fields along x: one flavor (up sites, down sites)
 
 contains
   module subroutine Ham_Alloc_altermagnet_t3()

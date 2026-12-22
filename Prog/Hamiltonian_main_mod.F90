@@ -200,7 +200,7 @@
 
       !>    Privat Observables
       Type (Obser_Vec       ), dimension(:), allocatable :: Obs_scal
-      Type (Obser_Latt_local), dimension(:), allocatable :: Obs_local
+      Type (Obser_Latt_local), dimension(:), allocatable, public :: Obs_local
       Type (Obser_Latt      ), dimension(:), allocatable :: Obs_eq
       Type (Obser_Latt      ), dimension(:), allocatable :: Obs_tau
 
