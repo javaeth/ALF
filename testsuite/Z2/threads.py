@@ -14,21 +14,23 @@ OUTPUTS = ['Ener_scal', 'Kin_scal', 'Density_scal', 'Trans_scal', 'confout_0', '
 
 
 def initial_signs(model, lattice, seed):
-    # Suppress kinks and local flips for one sweep so the checkpoint exposes
-    # the fresh spatial signs. No sampling estimate is taken at this field.
+    # At zero hopping and tiny h, initially static histories stay static.
+    # An independent start leaves temporal variation even after one sweep.
+    # No sampling estimate is taken at this field.
     with tempfile.TemporaryDirectory() as tmp:
         run = Path(tmp)
         p = (FILES/model/lattice/'parameters').read_text()
         p = p.replace('Ham_h=0.55d0', 'Ham_g=0.d0, Ham_h=1.d-18')
+        p = p.replace('Theta=0.25d0', 'Theta=2.d0')
         p = p.replace('NSweep=3, NBin=2', 'NSweep=1, NBin=1')
         (run/'parameters').write_text(p)
         (run/'seeds').write_text(f'{seed}\n')
         subprocess.run([ROOT/'Prog/ALF.out'], cwd=run, check=True, timeout=30,
                        env=dict(os.environ, OMP_NUM_THREADS='1'))
         fields = 9 * (2 if lattice=='Square' else 3) * (2 if model=='Z2_NH' else 1)
-        z = (run/'confout_0').read_text().split()[-4*fields:]
-        assert set(z) == {'1', '-1'} and z == z[:fields]*4
-        return z[:fields]
+        z = (run/'confout_0').read_text().split()[-32*fields:]
+        assert set(z) == {'1', '-1'} and z != z[:fields]*32
+        return z
 
 
 def replay(model, lattice, workers):

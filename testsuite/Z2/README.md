@@ -30,19 +30,12 @@ cp Scripts_and_Parameters_files/Z2/Square/parameters Scripts_and_Parameters_file
 
 ## Initial gauge histories
 
-Both `Z2` and `Z2_NH` use the same seeded start on fresh runs. Each field
-gets a fair, independent sign on slice 1, including the two directions of
-each non-Hermitian bond. On each later slice the sign changes with probability
-
-\[
- p_{\mathrm{change}}=\frac{\tanh(h\Delta\tau)}{1+\tanh(h\Delta\tau)}
-                     =\frac{1-e^{-2h\Delta\tau}}{2}.
-\]
-
-This follows from normalizing the two open-time transfer weights cosh and
-sinh. There is no link between the last slice and the first. The gauge-only
-distribution supplies a starting point. The fermion weight still enters
-sampling, so discard warm-up and check mixing from independent seeds.
+For fresh `Z2` and `Z2_NH` runs ALF draws a separate fair sign at every
+bond and imaginary-time slice. The two directions on each non-Hermitian
+bond are independent too. This distribution is independent of h and Dtau.
+The initial probability of a sign change between adjacent slices is 1/2.
+At small h such histories can have many more changes than equilibrium
+histories. Discard warm-up and check mixing from independent seeds.
 
 ALF draws these signs after seeding the rank's RNG in `Fields_in`. Checkpoints
 restore the saved history and RNG directly, including those from previous

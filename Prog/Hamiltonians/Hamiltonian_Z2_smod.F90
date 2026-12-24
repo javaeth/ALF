@@ -156,9 +156,8 @@ contains
       call require(expected==actual,'Incompatible checkpoint metadata')
     endif
     call write_metadata(expected)
-    ! Leave Initial_field unallocated. ALF seeds its RNG inside Fields_in.
-    ! The open-time gauge transfer gives P(change) = tanh(x)/(1+tanh(x)).
-    nsigma%initial_ising_kink=kink/(1._rk+kink)
+    ! Leave Initial_field unallocated. Fields_in draws independent fair
+    ! Ising signs at every bond and slice after seeding, or restores a checkpoint.
   end subroutine
 
   subroutine write_metadata(record)

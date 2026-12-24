@@ -149,7 +149,6 @@ contains
   subroutine Hamiltonian_set_nsigma(Initial_field)
     complex(rk), allocatable, intent(inout) :: Initial_field(:,:)
     integer :: unit, ios
-    real(rk) :: kink
     logical :: exists_txt, exists_h5
     character(160) :: expected, actual
     ! ALF's text configuration lacks dimensions. Validate before reading it.
@@ -165,10 +164,8 @@ contains
       call require(expected==actual,'Incompatible checkpoint metadata')
     endif
     call write_metadata(expected)
-    ! Leave Initial_field unallocated. ALF seeds its RNG inside Fields_in.
-    ! The open-time gauge transfer gives P(change) = tanh(x)/(1+tanh(x)).
-    kink=tanh(Dtau*Ham_h)
-    nsigma%initial_ising_kink=kink/(1._rk+kink)
+    ! Leave Initial_field unallocated. Fields_in draws independent fair
+    ! Ising signs at every bond and slice after seeding, or restores a checkpoint.
   end subroutine
 
   subroutine write_metadata(record)

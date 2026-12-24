@@ -77,8 +77,6 @@
        Real (Kind=Kind(0.d0))  :: Amplitude
 
        Type Fields
-          ! Optional open-time Ising initialization. Negative keeps independent draws.
-          real(kind(0.d0)) :: initial_ising_kink = -1.d0
           Complex (Kind=Kind(0.d0)), allocatable    :: f(:,:)             ! Field
           Integer                  , allocatable    :: t(:)               ! Type
           Integer                  , allocatable    :: Flip_protocol(:)   ! Flip_protocol   Allows  for different  flip  protocols.
@@ -241,7 +239,6 @@
         Integer, INTENT(IN)            :: N_OP, N_tau
 
         !Write(6,*) "Allocating  fields: ", N_op, N_tau
-        this%initial_ising_kink = -1.d0
         allocate (this%f(N_OP,N_tau), this%t(N_OP), this%Flip_protocol(N_OP) )
 
         
@@ -599,12 +596,7 @@
          !Write(6,*) "Fields_set", size(this%f,1), size(this%f,2)
          Do nt = 1,size(this%f,2)
             Do I = 1,size(this%f,1)
-               ! Fields_in calls set only after seeding a fresh chain. Never
-               ! generate a new history when restoring a checkpoint.
-               if (this%t(i)==1 .and. nt>1 .and. this%initial_ising_kink>=0.d0) then
-                  this%f(I,nt) = this%f(I,nt-1)
-                  if (ranf_wrap() < this%initial_ising_kink) this%f(I,nt) = -this%f(I,nt)
-               else if (this%t(i)  < 4 ) then
+               if (this%t(i)  < 4 ) then
                   this%f(I,nt)  = cmplx(1.d0,0.d0,kind(0.d0))
                   if ( ranf_wrap() > 0.5D0 ) this%f(I,nt) = cmplx(-1.d0,0.d0,kind(0.d0))
                else 
