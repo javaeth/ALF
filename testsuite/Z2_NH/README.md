@@ -31,17 +31,21 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 
 With `Worldline=.true.` the model runs its own nonlocal proposals even with Global_moves and Global_tau_moves disabled. After the sequential scan, each directed field has a 50% chance of a proposed sign flip across all slices. Its opposite direction stays fixed. Once per sweep there is also a 50% chance of proposing a completely random history (constant in time at h=0). Each proposal undergoes a separate Metropolis test.
 
-For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal that passes the gauge test evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices before global moves. Whole-line proposals use the sparse determinant path below. The independent refresh retains the complete reference calculation. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
+For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal that passes the gauge test evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices before global moves. Whole-line proposals and the independent refresh use the complete reference calculation. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
 
 ### Whole-line acceptance
 
 A sign reversal at every time slice of one directed bond preserves all adjacent-time products. The +X trial boundaries give equal amplitudes to either sign. For this Hamiltonian the log weight ratio is twice the difference in log absolute Slater determinants. The line scan still tests one proposal at a time against the last accepted configuration, including at h=0. No proposal is skipped based on a surrogate ratio.
 
-[Z2_NH_worldline_mod.F90](../../Prog/Z2_NH_worldline_mod.F90) applies the exponential to the occupied orbitals directly. It propagates the right trial columns in increasing time with K, and the stored left columns in decreasing time with K transposed. Each Horner step uses the four or six oriented neighbors of each site, including separate parallel links. The same sparse calculation is used for the initial and proposed determinants. Accepted lines update the history and current determinant immediately. The full dense calculation restores the midpoint Green function and weight before refresh and measurement.
+For every attempted line, [the sampler](../../Prog/Z2_NH_sampling_mod.F90) calls `evaluate_history` on the entire proposed history. It assembles all kinetic matrices, computes the same full `slice_exp` as the local sweep, and calls `project` with QR after every slice. The current determinant comes from the same projector, either after the local sweep or from the last accepted history. The calculation uses every occupied orbital and retains every triangular determinant scale. The full midpoint Green function and weight are installed together on acceptance.
 
-For degree d put α = d |g| Dtau. Both matrix one- and infinity-norms of the exponent are at most α, bounding the spectral norm as well. Choose Taylor order k with exp(α) α^(k+1)/(k+1)! ≤ ε/4 for double-precision ε. This bounds truncation in the exponential, excluding roundoff and subsequent propagation. A sparse step costs O(k d N N_part). QR stabilizes each half at least every 16 slices and at its midpoint end. The block length b satisfies b α ≤ 3, so the exact product within a block has condition number at most exp(6). Each QR contributes its log absolute triangular determinant to the weight. The midpoint overlap uses LU and a reciprocal condition estimate.
+For a symmetric proposal from x to y, write D for the one-color determinant. Both the proposal probability and the gauge factor cancel. Use
 
-For irregular graphs, zero coupling or α > 1, use the dense path. A failed sparse evaluation, a poorly conditioned or very small overlap, or a gap within 1e-7 between log(u) and the proposed log ratio switches to dense evaluation through the rest of that scan. A previously drawn acceptance variate is reused. These numerical safeguards do not impose a weight cutoff. Floating-point operation order differs, so bitwise agreement on arbitrary histories is not guaranteed.
+    log(u) < min(0, 2 (log |D(y)| − log |D(x)|)).
+
+Thus the forward and reverse fluxes for this individual move both equal the proposal probability times min(W(x), W(y)). The ordered composition preserves W. Subtracting the fermion logs directly avoids subtracting two potentially large identical gauge contributions. The independent refresh can change kinks and retains the gauge term. A zero determinant rejects, while a numerical failure stops the sweep.
+
+This is Metropolis sampling of the specified finite-step projector weight. The common full matrix exponential uses a converged double-precision Taylor series with scaling and squaring. Its numerical precision and the underlying time discretization still apply. There is no separate line polynomial, approximate screening, acceptance tolerance or conditional change of evaluator.
 
 ### Local acceptance
 
@@ -200,7 +204,9 @@ For a fixed degree-m polynomial, telescoping powers across a rank-one change giv
 
 One 6×6 triangular example gave degree 12 before the flip and 11 after, each followed by one squaring. The resulting difference of the two squared polynomials had rank 36 in exact arithmetic. To reproduce, fill the signed adjacency A using NumPy default_rng(172), visiting sites x+6y in increasing order and directions (1,0), (0,1), (−1,1) in order with periodic boundaries. For each bond (i,j), assign A[i,j], A[j,i] from one choice([-1,1],size=2). Flip A[0,1] to obtain A'. Use generators A/10 and A'/10. Reducing the rational matrix p₁₂(A/20)² − p₁₁(A'/20)² modulo 1009 gives 36 pivots, proving full rank over the rationals. Here p is the Taylor polynomial of exp. This concerns exact rank, even when some singular values are numerically tiny.
 
-## Whole-line timings on Melmac
+## Historical whole-line timings on Melmac
+
+The following data describe the retired sparse line evaluator. Commit `2e63d2c2` removed it. Use the full-history comparisons in the [current validation notes](../Z2/README.md#whole-line-replay) for current costs.
 
 Baseline 0c04fdab, sparse scan b85a83b2, tests 7dd50187. Both GNU serial builds passed 45/45 tests. The new tests compare both orientations of every bond on periodic 2×2 square and triangular lattices with independent parallel links over 34 slices, then bracket a static whole-line threshold with injected draws.
 
