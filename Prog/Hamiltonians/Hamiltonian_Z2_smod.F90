@@ -8,7 +8,7 @@ submodule (Hamiltonian_main) ham_Z2_smod
   use QMC_runtime_var
   use Z2_NH_model_mod, only: make_bonds, make_trial
   use Predefined_Int, only: Predefined_Int_Ising_SUN
-  use Z2_bond_mod, only: bond_logdet
+  use Z2_bond_mod, only: bond_logdet, accept_line
   use Dense_projector_mod, only: dense_zero_weight
   use Random_Wrap, only: ranf_wrap
   use Control, only: Control_upgrade_Glob
@@ -209,12 +209,12 @@ contains
     endif
     if (.not.Worldline) return
     z=nint(real(nsigma%f,rk))
-    call bond_logdet(bonds,z,Dtau*Ham_g,trial,get_Nwrap(),current,status)
+    call bond_logdet(bonds,z,Dtau*Ham_g,trial,current,status)
     call require(status==0,'Invalid starting overlap')
     do b=1,size(bonds,2)
       if (ranf_wrap(0)>=0.5_rk) cycle
       z(b,:)=-z(b,:)
-      call bond_logdet(bonds,z,Dtau*Ham_g,trial,get_Nwrap(),proposed,status)
+      call bond_logdet(bonds,z,Dtau*Ham_g,trial,proposed,status)
       call require(status==0.or.status==dense_zero_weight,'Worldline factorization failed')
       accepted=.false.
       if (status==0) then
@@ -224,7 +224,7 @@ contains
         enddo
         ! One bond sign multiplies BOTH hopping directions. The whole
         ! line leaves every kink invariant and both colors are identical.
-        accepted=log(u)<2._rk*(proposed-current)
+        accepted=accept_line(current,proposed,u)
       endif
       call Control_upgrade_Glob(accepted,real(Ltrot,rk))
       if (accepted) then

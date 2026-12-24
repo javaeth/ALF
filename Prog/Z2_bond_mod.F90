@@ -6,17 +6,26 @@ module Z2_bond_mod
   implicit none
   private
   integer, parameter :: dp=kind(0.d0)
-  public :: bond_logdet
+  public :: bond_logdet, accept_line
 contains
-  subroutine bond_logdet(bonds,z,step,P,wrap,value,status)
-    integer, intent(in) :: bonds(:,:),z(:,:),wrap
+  ! The proposal is an involution. Both +X boundaries and all time-link
+  ! products are invariant. Both colors give the same log |det|.
+  pure logical function accept_line(current,proposed,u)
+    real(dp), intent(in) :: current,proposed,u
+    accept_line=log(u)<min(0._dp,2._dp*(proposed-current))
+  end function
+
+  subroutine bond_logdet(bonds,z,step,P,value,status)
+    integer, intent(in) :: bonds(:,:),z(:,:)
     real(dp), intent(in) :: step,P(:,:)
     real(dp), intent(out) :: value
     integer, intent(out) :: status
     real(dp), allocatable :: orbitals(:,:),q(:,:,:),tmp(:)
-    real(dp) :: c,s,w,scale(2),rcond
+    real(dp) :: c,s,w,scale(2)
     integer :: m,n,np,side,k,t,b,i,j,first,last,stride
     n=size(P,1); np=size(P,2); m=size(z,2)/2
+    ! On its endpoints the exchange matrix J obeys J**2=I, so
+    ! exp(-step*z*J) = cosh(step)*I - z*sinh(step)*J exactly.
     c=cosh(step); s=-sinh(step)
     allocate(orbitals(np,n),tmp(np),q(n,np,2))
     scale=0._dp
@@ -36,15 +45,15 @@ contains
           orbitals(:,i)=c*tmp+w*orbitals(:,j)
           orbitals(:,j)=w*tmp+c*orbitals(:,j)
         enddo
-        if (mod(k,wrap)==0.or.k==m) then
-          q(:,:,side)=transpose(orbitals)
-          call thin_qr(q(:,:,side),scale(side),status)
-          if (status/=0) return
-          if (k<m) orbitals=transpose(q(:,:,side))
-        endif
+        ! Stabilize every slice independently of the local sweep's Nwrap.
+        ! No columns are discarded. Keep every triangular determinant.
+        q(:,:,side)=transpose(orbitals)
+        call thin_qr(q(:,:,side),scale(side),status)
+        if (status/=0) return
+        if (k<m) orbitals=transpose(q(:,:,side))
       enddo
     enddo
-    call overlap_logdet(q(:,:,2),q(:,:,1),value,rcond,status)
+    call overlap_logdet(q(:,:,2),q(:,:,1),value,status)
     if (status/=0) return
     value=value+sum(scale)
     if (.not.ieee_is_finite(value)) status=dense_nonfinite
