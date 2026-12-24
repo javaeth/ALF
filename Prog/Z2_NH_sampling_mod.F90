@@ -1,7 +1,7 @@
 ! Dense open-time Z2 sampler. New reference implementation, GPL-3.0-or-later.
 module Z2_NH_sampling_mod
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_negative_inf
-  use Dense_projector_mod, only: slice_exp, project
+  use Dense_projector_mod, only: slice_exp, project, thin_qr, slice_logdet
   use Z2_NH_model_mod, only: assemble_kinetic
   use Random_Wrap, only: ranf_wrap
   use Control, only: Control_upgrade
@@ -64,12 +64,13 @@ contains
     status=0
   end subroutine gauge_log_weight
 
-  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative)
+  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices)
     integer, intent(in) :: z(:,:),bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
     real(dp), intent(out) :: logW,G(:,:)
     real(dp), optional, intent(out) :: relative
     integer, intent(out) :: status
+    real(dp), allocatable, optional, intent(out) :: slices(:,:,:)
     real(dp), allocatable :: K(:,:),B(:,:,:)
     real(dp) :: loggauge,logdet,loglinks
     integer :: n,nt,t
@@ -97,6 +98,7 @@ contains
       status=2
       return
     end if
+    if (present(slices)) call move_alloc(B,slices)
   end subroutine evaluate_history
 
   pure logical function metropolis_accept(logold,lognew,u) result(accept)
@@ -117,26 +119,81 @@ contains
     integer, intent(out) :: status
     procedure(uniform_draw), optional :: uniform
     integer, allocatable :: candidate(:,:)
-    real(dp), allocatable :: candidateG(:,:)
-    integer :: a,t
+    real(dp), allocatable :: candidateG(:,:),slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:)
+    integer :: a,t,nt,n,particles,code
     real(dp) :: u,newlog,old_relative,new_relative
+    real(dp) :: scale,current,trial,loggauge,links
     logical :: accepted
     ! Recompute old state; reject malformed/zero-weight restarts before any move.
-    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative)
+    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative,slices)
     if (status/=0) return
     allocate(candidate(size(z,1),size(z,2)),candidateG(size(G,1),size(G,2)))
     if (h>0._dp) then
-      do t=1,size(z,2)
+      ! Sweep-local cache. The suffix contains only unvisited slices. The
+      ! rolling prefix is advanced exactly once with the final accepted B_t.
+      n=size(P,1); particles=size(P,2); nt=size(z,2)
+      allocate(left(n,particles,nt),right(n,particles),K(n,n),proposed(n,n))
+      left(:,:,nt)=P
+      right=P
+      scale=0._dp
+      do t=nt-1,1,-1
+        if (particles==0) exit
+        left(:,:,t)=matmul(transpose(slices(:,:,t+1)),left(:,:,t+1))
+        call thin_qr(left(:,:,t),scale,status)
+        if (status/=0) return
+      enddo
+      scale=0._dp
+      do t=1,nt
+        call gauge_log_weight(z,h,dt,loggauge,status,links)
+        if (status/=0) return
+        call slice_logdet(left(:,:,t),slices(:,:,t),right,current,status)
+        if (status/=0) return
+        current=links+2._dp*current
         do a=1,size(z,1)
           call draw(u)
           if (status/=0) return
           if (u>=0.5_dp) cycle
           candidate=z; candidate(a,t)=-candidate(a,t)
-          call attempt()
+          call assemble_kinetic(bonds,candidate(:,t),coupling,K,status)
           if (status/=0) return
-        end do
-      end do
+          call slice_exp(K,dt,proposed,status)
+          if (status/=0) return
+          call slice_logdet(left(:,:,t),proposed,right,trial,code)
+          if (code==1) then
+            accepted=.false.
+          else
+            status=code
+            if (status/=0) return
+            call gauge_log_weight(candidate,h,dt,loggauge,status,links)
+            if (status/=0) return
+            trial=links+2._dp*trial
+            call draw(u)
+            if (status/=0) return
+            accepted=metropolis_accept(current,trial,u)
+          endif
+          call Control_upgrade(accepted)
+          if (accepted) then
+            z(a,t)=candidate(a,t)
+            slices(:,:,t)=proposed
+            current=trial
+          endif
+        enddo
+        if (t==nt.or.particles==0) cycle
+        right=matmul(slices(:,:,t),right)
+        call thin_qr(right,scale,status)
+        if (status/=0) return
+      enddo
+      ! Restore the reference midpoint arithmetic before global proposals
+      ! and measurement. Whole-line and refresh moves change every slice.
+      call project(slices,P,nt/2,trial,G,status)
+      if (status/=0) return
+      call gauge_log_weight(z,h,dt,loggauge,status,links)
+      if (status/=0) return
+      logW=loggauge+2._dp*trial
+      old_relative=links+2._dp*trial
+      deallocate(left,right,K,proposed)
     end if
+    deallocate(slices)
     do a=1,size(z,1)
       call draw(u)
       if (status/=0) return

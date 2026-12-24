@@ -10,7 +10,7 @@ module Dense_projector_mod
   integer, parameter, public :: dense_bad_input=2, dense_nonfinite=3
   integer, parameter, public :: dense_no_convergence=4, dense_lapack_error=5
   integer, parameter, public :: dense_rank_loss=6, dense_unstable=7
-  public :: slice_exp, project
+  public :: slice_exp, project, thin_qr, slice_logdet
   interface
     subroutine dgeqrf(m,n,a,lda,tau,work,lwork,info)
       import dp
@@ -154,6 +154,35 @@ contains
     if (.not.all(ieee_is_finite(q))) return
     status=dense_success
   end subroutine thin_qr
+
+  ! The discarded triangular factors of the two environments are identical
+  ! for the old and proposed slice, so only this small determinant enters ratios.
+  subroutine slice_logdet(left,B,right,value,status)
+    real(dp), intent(in) :: left(:,:),B(:,:),right(:,:)
+    real(dp), intent(out) :: value
+    integer, intent(out) :: status
+    real(dp), allocatable :: propagated(:,:),overlap(:,:)
+    integer, allocatable :: piv(:)
+    integer :: p,j,info
+    p=size(right,2)
+    value=0.d0
+    status=dense_success
+    if (p==0) return
+    allocate(propagated(size(right,1),p),overlap(p,p),piv(p))
+    propagated=matmul(B,right)
+    overlap=matmul(transpose(left),propagated)
+    call dgetrf(p,p,overlap,p,piv,info)
+    status=dense_lapack_error
+    if (info<0) return
+    status=dense_zero_weight
+    if (info>0) return
+    status=dense_nonfinite
+    if (.not.all(ieee_is_finite(overlap))) return
+    do j=1,p
+      value=value+log(abs(overlap(j,j)))
+    enddo
+    if (ieee_is_finite(value)) status=dense_success
+  end subroutine slice_logdet
 
   subroutine project(B,P,m,logabsdet,G,status)
     real(dp), intent(in) :: B(:,:,:),P(:,:)
