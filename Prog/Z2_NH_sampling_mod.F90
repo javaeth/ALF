@@ -111,13 +111,14 @@ contains
 
   ! Optional injected open-unit draws make proposal sequences reproducible in tests.
   ! All sampler state is explicit; production RNG and counters remain owned by ALF.
-  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform)
+  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,worldline)
     integer, intent(inout) :: z(:,:)
     integer, intent(in) :: bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
     real(dp), intent(inout) :: logW,G(:,:)
     integer, intent(out) :: status
     procedure(uniform_draw), optional :: uniform
+    logical, optional, intent(in) :: worldline
     integer, allocatable :: candidate(:,:)
     real(dp), allocatable :: candidateG(:,:),slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:)
     integer :: a,t,nt,n,particles,code
@@ -194,6 +195,10 @@ contains
       deallocate(left,right,K,proposed)
     end if
     deallocate(slices)
+    ! Both nonlocal proposals are disabled in sequential-only mode.
+    if (present(worldline)) then
+      if (.not.worldline) return
+    endif
     do a=1,size(z,1)
       call draw(u)
       if (status/=0) return

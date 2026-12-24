@@ -58,6 +58,11 @@ def smoke(root, lattice):
             lines = (root/'full'/f'{name}_scalJ').read_text().splitlines()
             assert abs(float(lines[2].split()[1])-sum(bins)/len(bins)) < 1e-10
     one = params.replace('NBin=2', 'NBin=1')
+    local = one.replace('Worldline=.true.', 'Worldline=.false.')
+    simulate(root/'local', local)
+    assert 'Worldline and refresh enabled F' in ' '.join((root/'local/info').read_text().split())
+    simulate(root/'frozen', local.replace('Ham_h=0.55d0','Ham_h=0.d0'),
+             failure='Ham_h=0 requires Worldline')
     first = simulate(root/'first', one)
     last = simulate(root/'last', one, root/'first')
     assert original == [a+b for a,b in zip(first,last)]

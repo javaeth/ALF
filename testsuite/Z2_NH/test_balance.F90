@@ -138,9 +138,9 @@ contains
       enddo
     enddo
     call check(naccept>0.and.naccept<24,'both outcomes exercised')
-    ndraws=ndraws+7  ! Skip six worldlines and the independent refresh.
+    ! Sequential mode must consume no worldline or refresh draws.
     position=0
-    call sweep(initial,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,injected_draw)
+    call sweep(initial,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,injected_draw,worldline=.false.)
     call check(rc==0.and.position==ndraws,'cached draw order')
     call check(all(initial==ref),'cached trajectory matches full rebuild')
     call evaluate_history(ref,edges,coupling,0.55_dp,dt,trial,lw2,refgr,rc)

@@ -36,6 +36,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   !integer :: N_SUN = 2
   !logical :: Projector = .true.
   !logical :: Symm = .false.
+  logical :: Worldline = .true.
   integer :: N_part = -1   ! Explicit particles per spin
   real(kind=kind(0.d0)) :: Ham_g = 1.d0
   real(kind=kind(0.d0)) :: Ham_h = 1.d0
@@ -91,6 +92,7 @@ contains
     call require(abs(real(Thtrot,rk)-steps)<=64*epsilon(steps)*max(1._rk,steps),'Theta/Dtau must be integral')
     Ltrot=2*Thtrot
     call require(get_Nwrap()==1 .and. get_Ltau()==0,'Require Nwrap=1 and Ltau=0')
+    call require(Worldline .or. Ham_h>0,'Ham_h=0 requires Worldline=.true. for static gauge histories')
     call require(get_NSweep()>0 .and. get_NBin()>0,'Require positive NSweep and NBin')
     call require(get_LOBS_ST()==0 .and. get_LOBS_EN()==0,'Use default LOBS_ST=LOBS_EN=0 for midpoint')
     call require(get_sequential() .and. .not.get_Propose_S0(),'Require Sequential=T and Propose_S0=F')
@@ -123,6 +125,7 @@ contains
       open(newunit=unit_info,file='info',position='append',status='unknown')
       write(unit_info,*) 'Z2_NH dense projector ',trim(Lattice_type),L1,L2
       write(unit_info,*) 'Sites, bonds, fields (>,< per bond)',Ndim,size(bonds,2),dense_field_count()
+      write(unit_info,*) 'Worldline and refresh enabled',Worldline
       write(unit_info,*) 'g, h, Dtau, Theta',Ham_g,Ham_h,Dtau,Theta
       write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Thtrot,get_NSweep(),get_NBin()
       write(unit_info,*) 'Gauss +1, gauge |+x>, paired first N_part sites',N_part
@@ -184,7 +187,7 @@ contains
   subroutine dense_sweep(GR)
     complex(rk), intent(out) :: GR(:,:,:)
     integer :: status
-    call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status)
+    call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,worldline=Worldline)
     call require(status==0,'Numerical failure in projector sweep')
     nsigma%f=cmplx(z,0,kind=rk)
     GR(:,:,1)=cmplx(green,0._rk,kind=rk)
