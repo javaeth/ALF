@@ -127,3 +127,34 @@ Repeating the 6×6 cases with six sweeps per bin gave byte-identical scalar file
 |---|---:|---:|---:|
 | Triangular | 5.868 | 3.568 | 1.64× |
 | Square | 4.053 | 2.115 | 1.92× |
+
+## Worldline flag and sparse projector profile
+
+Melmac, serial GNU optimized build at `5c2241aa`, one thread per run, both geometries run concurrently. Use the 6×6 Phase 1 settings above with six sweeps in one bin. Times in seconds are from uninstrumented runs. Separate SYSTEM_CLOCK runs reproduced the four scalar outputs and field/RNG and metadata checkpoints byte for byte in all eight cases. With Worldline on at h=0.55 both geometries also matched Phase 2.
+
+| Lattice | h | Worldline on | Sequential only |
+|---|---:|---:|---:|
+| Triangular | 1.5 | 3.481 | 1.806 |
+| Square | 1.5 | 2.069 | 1.036 |
+| Triangular | 0.55 | 3.614 | 1.892 |
+| Square | 0.55 | 2.090 | 1.058 |
+
+Percent of sweep time at h=1.5, including callees and a small startup contribution. The Taylor and squaring rows are parts of slice_exp. The last two rows cut across routines.
+
+| Scope | Triangle off | Square off | Triangle on | Square on |
+|---|---:|---:|---:|---:|
+| slice_exp | 82.30 | 79.82 | 79.72 | 77.30 |
+| ↳ Taylor products and division | 41.23 | 38.97 | 39.67 | 37.55 |
+| ↳ Taylor accumulation, checks and norms | 24.51 | 31.08 | 23.51 | 29.85 |
+| ↳ Squaring | 8.38 | 0.03 | 8.31 | 0.03 |
+| ↳ Setup and sparse indexing | 6.33 | 7.54 | 6.42 | 7.70 |
+| slice_logdet | 11.62 | 14.00 | 6.30 | 7.11 |
+| project | 0.41 | 0.71 | 10.32 | 12.27 |
+| gauge_log_weight | 3.27 | 2.98 | 1.74 | 1.38 |
+| assemble_kinetic | 1.17 | 1.16 | 1.16 | 1.13 |
+| Whole lines | 0 | 0 | 49.36 | 50.71 |
+| Refresh | 0 | 0 | 0.31 | 0.33 |
+
+A separate exploratory executable on Melmac tested factorized Metropolis acceptance for local moves only. First accept with probability min(1,tanh(h Dtau)^Δk), counting the change in mismatched adjacent time links at the flipped field. Only survivors require the exponential and fermion test min(1,Wf_new/Wf_old). The product has the correct forward/reverse ratio but changes the transition kernel. It is absent from the production build.
+
+At h=1.5 for ten bins of six sweeps starting from the default configuration, 28.0% of triangular and 28.3% of square proposals reached the exponential. Triangular elapsed time fell from 16.839 to 4.959 s and square from 9.844 to 3.005 s. The six-sweep startup runs overestimated the benefit. The filter cannot screen whole-line proposals because Δk=0. These timings do not establish equilibrium, statistical agreement or effective samples per second.
