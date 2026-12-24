@@ -1,4 +1,4 @@
-"""Serial text build. Check the # of fields, worldline switch and restarts."""
+"""Serial text build. Check the # of fields, local proposals and restarts."""
 from pathlib import Path
 import math
 import re
@@ -52,22 +52,17 @@ def check(root,lattice,fields):
     assert (root/'full/confout_0').read_bytes()==(root/'last/confout_0').read_bytes()
     meta = (root/'full/confout_z2.meta').read_text().split()
     assert meta==['Z2_H_v1',lattice.upper(),'3','3','3',str(fields),'4']
-    grouped = one.replace('Worldline=.true.', 'Worldline=.true., LineQR=16')
-    simulate(root/'grouped', grouped)
-    assert (root/'grouped/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
-    assert 'LineQR requested and effective 16 2' in ' '.join((root/'grouped/info').read_text().split())
-    simulate(root/'bad_qr', grouped.replace('LineQR=16','LineQR=0'), error='LineQR must be positive')
-    local = one.replace('Worldline=.true.','Worldline=.false.')
-    simulate(root/'local',local)
-    assert 'Glob Acceptance' not in (root/'local/info').read_text()
-    simulate(root/'joint',local.replace('Propose_S0=.true.','Propose_S0=.false.'))
-    simulate(root/'invalid',local.replace('Ham_h=0.55d0','Ham_h=0.d0'),error='Ham_h=0 requires')
+    assert 'Glob Acceptance' not in (root/'first/info').read_text()
+    simulate(root/'joint',one.replace('Propose_S0=.true.','Propose_S0=.false.'))
+    simulate(root/'invalid',one.replace('Ham_h=0.55d0','Ham_h=0.d0'),error='Require Ham_h > 0')
     simulate(root/'wrong',one.replace('N_part=3','N_part=2'),root/'first','Incompatible checkpoint')
-    static = simulate(root/'static',one.replace('Ham_h=0.55d0','Ham_h=0.d0'))
-    assert static[2]==[0.]
-    signs = (root/'static/confout_0').read_text().split()[-4*fields:]
-    assert signs==signs[:fields]*4 and '-1' in signs
-    assert 'Glob Acceptance' in (root/'static/info').read_text()
+    bad = root/'bad'
+    bad.mkdir()
+    shutil.copy(root/'first/confout_z2.meta',bad)
+    signs = (root/'first/confout_0').read_text().splitlines()
+    signs[-1] = '0'
+    (bad/'confout_0').write_text('\n'.join(signs)+'\n')
+    simulate(root/'invalid_sign',one,bad,'Expected real Ising signs')
     free = simulate(root/'free',one.replace('Ham_h=', 'Ham_g=0.d0, Ham_h='))
     assert free[1]==[0.]
 

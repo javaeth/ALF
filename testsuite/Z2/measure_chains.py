@@ -37,7 +37,7 @@ def run(task,dt=.25):
  Model='{model}', Lattice_type='{lattice}', L1=2, L2=2
 /
 &VAR_{model}
- Worldline=.true., Ham_h={h}, N_SUN=2, N_part=2,
+ Ham_h={h}, N_SUN=2, N_part=2,
  Dtau={dt}, Theta=0.25, Projector=.true., Symm=.false.
 /
 &VAR_QMC
@@ -85,7 +85,7 @@ if __name__=='__main__':
     parser.add_argument('directory',type=Path)
     parser.add_argument('--action',choices=['run','analyze','both'],default='both')
     args = parser.parse_args()
-    cases = [(m,l,h) for m in MODELS for l in GEOMETRIES for h in [0.,.55]]
+    cases = [(m,l,.55) for m in MODELS for l in GEOMETRIES]
     if args.action!='analyze':
         args.directory.mkdir()
         with ThreadPoolExecutor(max_workers=8) as pool:

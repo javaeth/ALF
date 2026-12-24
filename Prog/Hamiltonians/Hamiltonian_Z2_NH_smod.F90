@@ -8,7 +8,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   use WaveFunction_mod, only: WF_alloc
   use Z2_observables_mod, only: setup_z2_obs,record_z2_obs
   use QMC_runtime_var
-  use Z2_NH_model_mod, only: line_qr_interval, make_bonds, make_trial, measure_midpoint
+  use Z2_NH_model_mod, only: make_bonds, make_trial, measure_midpoint
   use Z2_NH_sampling_mod, only: evaluate_history, sweep
   implicit none
   integer, parameter :: rk = kind(0.d0)
@@ -37,8 +37,6 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   !integer :: N_SUN = 2
   !logical :: Projector = .true.
   !logical :: Symm = .false.
-  logical :: Worldline = .true.
-  integer :: LineQR = 1
   logical :: GaugeScreen = .true.
   integer :: N_part = -1   ! Explicit particles per spin
   real(kind=kind(0.d0)) :: Ham_g = 1.d0
@@ -47,7 +45,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   real(kind=kind(0.d0)) :: Theta = 1.d0
   !#PARAMETERS END#
 
-  integer :: line_interval,probe_site
+  integer :: probe_site
   integer, allocatable :: displacement(:,:)
   type(Lattice) :: latt
   type(Unit_cell) :: cell
@@ -90,15 +88,13 @@ contains
     call require(N_part>=0 .and. N_part<=L1*L2,'Specify N_part between 0 and L1*L2 per spin')
     call require(N_SUN==2 .and. Projector .and. .not.Symm,'Require N_SUN=2, Projector=T, Symm=F')
     call require(all(ieee_is_finite([Ham_g,Ham_h,Dtau,Theta])),'Nonfinite g, h, Dtau or Theta')
-    call require(Ham_h>=0 .and. Dtau>0 .and. Theta>0,'Require Ham_h >= 0 and Dtau, Theta > 0')
+    call require(Ham_h>0 .and. Dtau>0 .and. Theta>0,'Require Ham_h > 0 for sequential updates and positive Dtau, Theta')
     steps=Theta/Dtau
     call require(steps>=0.5_rk .and. 2*steps<real(huge(Ltrot),rk),'Theta/Dtau out of range')
     Thtrot=nint(steps)
     call require(abs(real(Thtrot,rk)-steps)<=64*epsilon(steps)*max(1._rk,steps),'Theta/Dtau must be integral')
     Ltrot=2*Thtrot
     call require(get_Nwrap()==1 .and. get_Ltau()==0,'Require Nwrap=1 and Ltau=0')
-    call require(LineQR>=1,'LineQR must be positive')
-    call require(Worldline .or. Ham_h>0,'Ham_h=0 requires Worldline=.true. for static gauge histories')
     call require(get_NSweep()>0 .and. get_NBin()>0,'Require positive NSweep and NBin')
     call require(get_LOBS_ST()==0 .and. get_LOBS_EN()==0,'Use default LOBS_ST=LOBS_EN=0 for midpoint')
     call require(get_sequential() .and. .not.get_Propose_S0(),'Require Sequential=T and Propose_S0=F')
@@ -111,7 +107,6 @@ contains
     call require(cell%Norb==1 .and. Ndim==L1*L2,'Invalid orbital mapping')
     call make_bonds(latt,cell%N_coord,bonds,status,invlist(:,1))
     call require(status==0,'Invalid bond geometry')
-    line_interval=line_qr_interval(bonds,Ndim,Ham_g*Dtau,.true.,LineQR,Thtrot)
     N_FL=1
     allocate(Op_T(0,1),Op_V(0,1),WF_L(1),WF_R(1))
     call WF_alloc(WF_L(1),Ndim,N_part)
@@ -132,8 +127,6 @@ contains
       open(newunit=unit_info,file='info',position='append',status='unknown')
       write(unit_info,*) 'Z2_NH dense projector ',trim(Lattice_type),L1,L2
       write(unit_info,*) 'Sites, bonds, fields (>,< per bond)',Ndim,size(bonds,2),dense_field_count()
-      write(unit_info,*) 'LineQR requested and effective',LineQR,line_interval
-      write(unit_info,*) 'Worldline and refresh enabled',Worldline
       write(unit_info,*) 'Local gauge screening enabled',GaugeScreen
       write(unit_info,*) 'g, h, Dtau, Theta',Ham_g,Ham_h,Dtau,Theta
       write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Thtrot,get_NSweep(),get_NBin()
@@ -196,8 +189,7 @@ contains
   subroutine dense_sweep(GR)
     complex(rk), intent(out) :: GR(:,:,:)
     integer :: status
-    call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,worldline=Worldline, &
-               gauge_screen=GaugeScreen,line_qr=line_interval)
+    call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,gauge_screen=GaugeScreen)
     call require(status==0,'Numerical failure in projector sweep')
     nsigma%f=cmplx(z,0,kind=rk)
     GR(:,:,1)=cmplx(green,0._rk,kind=rk)

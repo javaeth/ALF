@@ -31,18 +31,14 @@ program test_balance
   bonds(:,1)=[1,2]
   call make_trial(P)
   call Control_init(0)
-  ! Joint local acceptance, static histories, then screened local acceptance.
-  do mode=1,3
-    h=positive_h; nstates=16
-    if (mode==2) then
-      h=0._dp; nstates=4
-    end if
+  ! Independently verify joint and screened local acceptance.
+  h=positive_h; nstates=maximum_states
+  do mode=1,2
     do i=1,nstates
       bits=i-1
       do t=1,2
         do a=1,2
-          j=a-1
-          if (h>0._dp) j=j+2*(t-1)
+          j=a-1+2*(t-1)
           states(a,t,i)=merge(-1,1,btest(bits,j))
         end do
       end do
@@ -55,36 +51,23 @@ program test_balance
     do i=1,nstates
       composed(i,i)=1._dp
     end do
-    if (h>0._dp) then
-      do t=1,2
-        do a=1,2
-          mask=ibset(0,a-1+2*(t-1))
-          call flip_kernel(mask)
-          call verify_kernel('local kernel')
-          if (mode==3) call check_thresholds()
-          call append_kernel()
-        end do
+    do t=1,2
+      do a=1,2
+        mask=ibset(0,a-1+2*(t-1))
+        call flip_kernel(mask)
+        call verify_kernel('local kernel')
+        if (mode==2) call check_thresholds()
+        call append_kernel()
       end do
-    end if
-    do a=1,2
-      mask=ibset(0,a-1)
-      if (h>0._dp) mask=ibset(mask,a+1)
-      call flip_kernel(mask)
-      call verify_kernel('whole-worldline kernel')
-      call append_kernel()
     end do
-    call refresh_kernel()
-    call verify_kernel('independent refresh kernel')
-    call append_kernel()
     call check(maxval(abs(matmul(weights(1:nstates),composed(1:nstates,1:nstates)) &
                    -weights(1:nstates)))<tolerance,'full ordered sweep is stationary')
-    call check(minval(composed(1:nstates,1:nstates))>0._dp,'refresh connects every allowed pair')
+    call check(minval(composed(1:nstates,1:nstates))>0._dp,'scan connects all one-bond histories')
 
     ! Exercise the actual production sweep with exact injected draw sequences.
     ! Cold -> one flip is downhill; first reject, then accept the same proposal.
     z=1; candidate=z
     candidate(1,1)=-1
-    if (h==0._dp) candidate(1,:)=-1
     call evaluate_history(z,bonds,coupling,h,dt,P,oldlog,oldgreen,status)
     call check(status==0,'cold starting state')
     call evaluate_history(candidate,bonds,coupling,h,dt,P,newlog,newgreen,status)
@@ -92,26 +75,25 @@ program test_balance
     call check(newlog<oldlog-1.e-8_dp,'injected proposal is downhill')
     acceptance=exp(newlog-oldlog)
     draws=0.75_dp; draws(1)=0.1_dp; draws(2)=0.5_dp*(1._dp+acceptance)
-    ndraws=8
-    if (h==0._dp) ndraws=4
+    ndraws=5
     position=0; logweight=oldlog; green=oldgreen
-    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw,gauge_screen=mode==3)
+    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw,gauge_screen=mode==2)
     call check(status==0 .and. position==ndraws,'rejected sweep consumes expected draws')
     call check(all(z==1),'rejection preserves history')
     call check(abs(logweight-oldlog)<tolerance,'rejection preserves log weight')
     call check(maxval(abs(green-oldgreen))<tolerance,'rejection preserves Green function')
     draws(2)=0.5_dp*acceptance; position=0
-    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw,gauge_screen=mode==3)
+    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw,gauge_screen=mode==2)
     call check(status==0 .and. position==ndraws,'accepted sweep consumes expected draws')
     call check(all(z==candidate),'acceptance installs candidate history')
     call check(abs(logweight-newlog)<tolerance,'acceptance installs matching weight')
     call check(maxval(abs(green-newgreen))<tolerance,'acceptance installs matching Green function')
-    if (h==0._dp) call check(all(z(:,1)==z(:,2)),'zero-h sweep stays static')
   end do
+  z=1; position=0; ndraws=0
+  call sweep(z,bonds,coupling,0._dp,dt,P,logweight,green,status,injected_draw)
+  call check(status==2.and.position==0.and.all(z==1),'reject h=0 before sampling')
   call check_cached_sweep(.false.)
   call check_cached_sweep(.true.)
-  call check_lines(2)
-  call check_lines(3)
 contains
   ! Independent full-history calculation of the factorized acceptance.
   real(dp) function screened_probability(old,new,logratio)
@@ -127,7 +109,7 @@ contains
 
   subroutine check_thresholds()
     ! Isolate each directed flip in the production scan and bracket the
-    ! predicted threshold. Skip all other proposals, including global ones.
+    ! predicted threshold. Skip all other proposals.
     integer :: from,to,side,slot,rc,history(2,2)
     real(dp) :: prob,lw,gr(2,2)
     slot=a+2*(t-1)
@@ -140,7 +122,7 @@ contains
         draws(slot)=0.1_dp
         draws(slot+1)=prob+side*1.e-8_dp
         history=states(:,:,from)
-        call sweep(history,bonds,coupling,h,dt,P,lw,gr,rc,injected_draw,worldline=.false.)
+        call sweep(history,bonds,coupling,h,dt,P,lw,gr,rc,injected_draw)
         call check(rc==0.and.position==ndraws,'screened single flip draws')
         call check(all(history==states(:,:,merge(to,from,side<0))),'screened acceptance threshold')
       enddo
@@ -184,91 +166,12 @@ contains
       enddo
     enddo
     call check(naccept>0.and.naccept<24,'both outcomes exercised')
-    ! Sequential mode must consume no worldline or refresh draws.
     position=0
-    call sweep(initial,edges,coupling,positive_h,dt,trial,lw,gr,rc,injected_draw,worldline=.false.,gauge_screen=screen)
+    call sweep(initial,edges,coupling,positive_h,dt,trial,lw,gr,rc,injected_draw,gauge_screen=screen)
     call check(rc==0.and.position==ndraws,'cached draw order')
     call check(all(initial==ref),'cached trajectory matches full rebuild')
     call evaluate_history(ref,edges,coupling,positive_h,dt,trial,lw2,refgr,rc)
     call check(rc==0.and.lw==lw2.and.all(gr==refgr),'identical midpoint after cached sweep')
-  end subroutine
-
-  subroutine check_lines(directions)
-    ! Replay complete scans on 2x2 tori, retaining parallel bonds.
-    use Z2_NH_sampling_mod, only: metropolis_accept
-    integer, intent(in) :: directions
-    integer, parameter :: nt=34
-    integer :: edges(2,4*directions),history(8*directions,nt),field,slice,rc,site,d,b,side
-    integer :: proposed(8*directions,nt),initial(8*directions,nt),start(8*directions,nt)
-    real(dp) :: trial(4,2),gr(4,4),refgr(4,4),lw,ref,oldrel,newrel,prob,oldf,newf
-    real(dp), parameter :: step=0.125_dp
-    integer :: offset,interval
-    b=0
-    do site=1,4
-      do d=1,directions
-        b=b+1
-        edges(:,b)=[site,1+ieor(site-1,d)]
-      enddo
-    enddo
-    call make_trial(trial)
-    do slice=1,nt
-      do field=1,size(history,1)
-        history(field,slice)=merge(1,-1,mod(field*slice+3*field+slice**2,17)<8)
-      enddo
-    enddo
-    start=history
-    ! Skip all local proposals. Force every line proposal, then skip refresh.
-    draws=0.75_dp; position=0; offset=size(history)
-    call evaluate_history(history,edges,-coupling,positive_h,step,trial,ref,refgr,rc,logfermion=oldf)
-    call check(rc==0,'initial full history')
-    do field=1,size(history,1)
-      proposed=history
-      proposed(field,:)=-proposed(field,:)
-      call evaluate_history(proposed,edges,-coupling,positive_h,step,trial,ref,refgr,rc,logfermion=newf)
-      call check(rc==0,'proposed full history')
-      draws(offset+1)=0.1_dp
-      draws(offset+2)=merge(0.13_dp,0.93_dp,mod(field,2)==0)
-      if (metropolis_accept(oldf,newf,draws(offset+2))) then
-        history=proposed
-        oldf=newf
-      endif
-      offset=offset+2
-    enddo
-    ndraws=offset+1
-    do interval=1,8
-      position=0
-      initial=start
-      call sweep(initial,edges,-coupling,positive_h,step,trial,lw,gr,rc,injected_draw,line_qr=interval)
-      call check(rc==0.and.position==ndraws,'line scan draws')
-      call check(all(initial==history),'line scan agrees with full histories')
-      call evaluate_history(history,edges,-coupling,positive_h,step,trial,ref,refgr,rc)
-      call check(rc==0.and.lw==ref.and.all(gr==refgr),'final line weight and midpoint')
-    enddo
-    ! At h=0 bracket the acceptance probability of a single downhill line.
-    initial=1
-    call evaluate_history(initial,edges,coupling,0._dp,step,trial,lw,gr,rc,oldrel)
-    call check(rc==0,'static initial overlap')
-    do field=1,size(history,1)
-      proposed=initial
-      proposed(field,:)=-1
-      call evaluate_history(proposed,edges,coupling,0._dp,step,trial,ref,refgr,rc,newrel)
-      call check(rc==0,'static proposed overlap')
-      if (newrel<oldrel-1.e-5_dp) exit
-    enddo
-    call check(field<=size(history,1),'downhill whole line found')
-    prob=exp(newrel-oldrel)
-    do interval=1,8
-      do side=-1,1,2
-        history=initial; position=0; ndraws=size(history,1)+2
-        draws=0.75_dp; draws(field)=0.1_dp
-        draws(field+1)=prob*exp(side*1.e-9_dp)
-        call sweep(history,edges,coupling,0._dp,step,trial,lw,gr,rc,injected_draw,line_qr=interval)
-        call check(rc==0.and.position==ndraws,'whole-line draws')
-        call check(all(history==merge(proposed,initial,side<0)),'whole-line acceptance threshold')
-        call evaluate_history(history,edges,coupling,0._dp,step,trial,ref,refgr,rc)
-        call check(rc==0.and.lw==ref.and.all(gr==refgr),'dense midpoint after whole-line decision')
-      enddo
-    enddo
   end subroutine
 
   subroutine flip_kernel(flipmask)
@@ -280,26 +183,12 @@ contains
       to=ieor(from-1,flipmask)+1
       call check(to>=1 .and. to<=nstates,'proposal stays in allowed history space')
       accept=exp(min(0._dp,logs(to)-logs(from)))
-      if (mode==3 .and. popcnt(flipmask)==1) &
+      if (mode==2) &
         accept=screened_probability(states(:,:,from),states(:,:,to),logs(to)-logs(from))
       kernel(from,to)=kernel(from,to)+0.5_dp*accept
       kernel(from,from)=kernel(from,from)+1._dp-0.5_dp*accept
     end do
   end subroutine flip_kernel
-
-  subroutine refresh_kernel()
-    integer :: from,to
-    real(dp) :: accept,proposal
-    kernel=0._dp; proposal=0.5_dp/real(nstates,dp)
-    do from=1,nstates
-      kernel(from,from)=0.5_dp
-      do to=1,nstates
-        accept=exp(min(0._dp,logs(to)-logs(from)))
-        kernel(from,to)=kernel(from,to)+proposal*accept
-        kernel(from,from)=kernel(from,from)+proposal*(1._dp-accept)
-      end do
-    end do
-  end subroutine refresh_kernel
 
   subroutine verify_kernel(label)
     character(*), intent(in) :: label

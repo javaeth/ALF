@@ -172,7 +172,7 @@ Program Main
         Integer :: NSTM, NT, NT1, NVAR
         Integer :: I, nf, nf_eff, nst, n, n1, N_op, NBin_eff
         Integer :: tmp_Nt_sequential_start, tmp_Nt_sequential_end, tmp_N_Global_tau, tmp_N_Global_tau_MALA
-        Logical :: Toggle,  Toggle1, dense, lines_changed
+        Logical :: Toggle,  Toggle1, dense
         character(len=64) :: update_scheme
         Complex (Kind=Kind(0.d0)) :: Phase, Z, Z1
         Real    (Kind=Kind(0.d0)) :: ZERO = 10D-8
@@ -720,17 +720,6 @@ Program Main
                  CALL Exchange_Step(Phase,GR,udvr, udvl,Stab_nt, udvst, get_N_exchange_steps(), get_Tempering_calc_det())
               endif
 #endif
-              if (Projector) then
-                 call ham%projector_lines(lines_changed)
-                 if (lines_changed) then
-                    do nf_eff=1,N_FL_eff
-                       nf=Calc_Fl_map(nf_eff)
-                       call udvl(nf_eff)%reset('l',WF_L(nf)%P)
-                       call udvr(nf_eff)%reset('r',WF_R(nf)%P)
-                    enddo
-                    call build_left_storage()
-                 endif
-              endif
               ! Global updates
               If ( get_Global_moves() ) Call Global_Updates(Phase, GR, udvr, udvl, Stab_nt, udvst, get_N_Global() )
 

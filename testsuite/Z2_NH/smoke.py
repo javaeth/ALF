@@ -58,35 +58,24 @@ def smoke(root, lattice):
             lines = (root/'full'/f'{name}_scalJ').read_text().splitlines()
             assert abs(float(lines[2].split()[1])-sum(bins)/len(bins)) < 1e-10
     one = params.replace('NBin=2', 'NBin=1')
-    grouped = one.replace('Worldline=.true.', 'Worldline=.true., LineQR=16')
-    simulate(root/'grouped', grouped)
-    assert 'LineQR requested and effective 16 2' in ' '.join((root/'grouped/info').read_text().split())
-    simulate(root/'bad_qr', grouped.replace('LineQR=16','LineQR=0'), failure='LineQR must be positive')
-    local = one.replace('Worldline=.true.', 'Worldline=.false.')
-    simulate(root/'local', local)
-    assert 'Worldline and refresh enabled F' in ' '.join((root/'local/info').read_text().split())
-    simulate(root/'default', local.replace('GaugeScreen=.true.,', ''))
+    first = simulate(root/'first', one)
+    assert 'Glob Acceptance' not in (root/'first/info').read_text()
+    simulate(root/'default', one.replace('GaugeScreen=.true.,', ''))
     assert 'Local gauge screening enabled T' in ' '.join((root/'default/info').read_text().split())
     for name in ['confout_0', 'confout_z2.meta', *(f'{obs}_scal' for obs in NAMES)]:
-        assert (root/'default'/name).read_bytes() == (root/'local'/name).read_bytes()
-    simulate(root/'joint', local.replace('GaugeScreen=.true.', 'GaugeScreen=.false.'))
+        assert (root/'default'/name).read_bytes() == (root/'first'/name).read_bytes()
+    simulate(root/'joint', one.replace('GaugeScreen=.true.', 'GaugeScreen=.false.'))
     assert 'Local gauge screening enabled F' in ' '.join((root/'joint/info').read_text().split())
-    simulate(root/'frozen', local.replace('Ham_h=0.55d0','Ham_h=0.d0'),
-             failure='Ham_h=0 requires Worldline')
-    first = simulate(root/'first', one)
+    simulate(root/'frozen', one.replace('Ham_h=0.55d0','Ham_h=0.d0'),
+             failure='Require Ham_h > 0')
     unit = simulate(root/'unit', one.replace('Ham_h=', 'Ham_g=1.d0, Ham_h='))
     assert unit == first
     assert (root/'unit/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
-    assert (root/'grouped/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
     last = simulate(root/'last', one, root/'first')
     assert original == [a+b for a,b in zip(first,last)]
     assert (root/'full/confout_0').read_bytes() == (root/'last/confout_0').read_bytes()
     fields = 36 if lattice == 'Square' else 54
     assert (root/'full/confout_z2.meta').read_text().split()[-2:] == [str(fields),'4']
-    static = simulate(root/'static', one.replace('Ham_h=0.55d0','Ham_h=0.d0'))
-    assert static[2] == [0.]
-    signs = (root/'static/confout_0').read_text().split()[-4*fields:]
-    assert signs == signs[:fields]*4
     free = simulate(root/'free', one.replace('Ham_h=', 'Ham_g=0.d0, Ham_h='))
     assert free[1] == [0.]
     simulate(root/'bad_sign', one, root/'first', 'Expected real Ising signs', True)

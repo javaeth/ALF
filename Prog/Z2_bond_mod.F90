@@ -6,28 +6,19 @@ module Z2_bond_mod
   implicit none
   private
   integer, parameter :: dp=kind(0.d0)
-  public :: bond_logdet, accept_line
+  public :: bond_logdet
 contains
-  ! The proposal is an involution. Both +X boundaries and all time-link
-  ! products are invariant. Both colors give the same log |det|.
-  pure logical function accept_line(current,proposed,u)
-    real(dp), intent(in) :: current,proposed,u
-    accept_line=log(u)<min(0._dp,2._dp*(proposed-current))
-  end function
-
-  subroutine bond_logdet(bonds,z,step,P,value,status,qr_interval,gauss_site)
+  subroutine bond_logdet(bonds,z,step,P,value,status,gauss_site)
     integer, intent(in) :: bonds(:,:),z(:,:)
     real(dp), intent(in) :: step,P(:,:)
     real(dp), intent(out) :: value
     integer, intent(out) :: status
-    integer, optional, intent(in) :: qr_interval,gauss_site
+    integer, optional, intent(in) :: gauss_site
     real(dp), allocatable :: orbitals(:,:),q(:,:,:),tmp(:)
     real(dp) :: c,s,w,scale(2)
-    integer :: m,n,np,side,k,t,b,i,j,first,last,stride,err(2),block_size
-    block_size=1
-    if (present(qr_interval)) block_size=qr_interval
+    integer :: m,n,np,side,k,t,b,i,j,first,last,stride,err(2)
     status=dense_bad_input
-    if (block_size<1.or.size(z,2)<2.or.mod(size(z,2),2)/=0) return
+    if (size(z,2)<2.or.mod(size(z,2),2)/=0) return
     n=size(P,1); np=size(P,2); m=size(z,2)/2
     if (present(gauss_site)) then
       if (gauss_site<1.or.gauss_site>n) return
@@ -58,8 +49,6 @@ contains
           orbitals(:,i)=c*tmp+w*orbitals(:,j)
           orbitals(:,j)=w*tmp+c*orbitals(:,j)
         enddo
-        ! Flush any shorter final block before forming the overlap.
-        if (k<m.and.mod(k,block_size)/=0) cycle
         ! No columns are discarded. Keep every triangular determinant.
         q(:,:,side)=transpose(orbitals)
         call thin_qr(q(:,:,side),scale(side),err(side))

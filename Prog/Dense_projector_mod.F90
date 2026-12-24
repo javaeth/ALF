@@ -257,22 +257,18 @@ contains
     status=dense_success
   end subroutine overlap_logdet
 
-  subroutine project(B,P,m,logabsdet,G,status,qr_interval)
+  subroutine project(B,P,m,logabsdet,G,status)
     real(dp), intent(in) :: B(:,:,:),P(:,:)
     integer, intent(in) :: m
-    integer, optional, intent(in) :: qr_interval
     real(dp), intent(out) :: logabsdet,G(:,:)
     integer, intent(out) :: status
     real(dp), allocatable :: qr(:,:),ql(:,:),next(:,:),c(:,:),lu(:,:),y(:,:),residual(:,:)
     integer, allocatable :: pivot(:)
     real(dp) :: logr,logl,scale,resnorm
-    integer :: n,particles,nt,t,j,info,err(2),block_size
+    integer :: n,particles,nt,t,j,info,err(2)
     G=0.d0
     logabsdet=-huge(1.d0)
     status=dense_bad_input
-    block_size=1
-    if (present(qr_interval)) block_size=qr_interval
-    if (block_size<1) return
     n=size(B,1); nt=size(B,3); particles=size(P,2)
     if (n<1 .or. size(B,2)/=n .or. size(P,1)/=n) return
     if (particles>n .or. m<1 .or. m>=nt) return
@@ -288,14 +284,13 @@ contains
     qr=P; ql=P
     logr=0.d0; logl=0.d0
     ! Use the same team size as slice construction to avoid respawning
-    ! workers at every proposal. Only the two active sections need scratch.
+    ! workers at each projection. Only the two active sections need scratch.
     !$omp parallel sections num_threads(projector_threads(nt)) private(t,next)
     !$omp section
     allocate(next(n,particles))
     do t=1,m
       next=matmul(B(:,:,t),qr)
       qr=next
-      if (t<m.and.mod(t,block_size)/=0) cycle
       call thin_qr(qr,logr,err(1))
       if (err(1)/=dense_success) exit
     end do
@@ -306,7 +301,6 @@ contains
     do t=nt,m+1,-1
       next=matmul(transpose(B(:,:,t)),ql)
       ql=next
-      if (t>m+1.and.mod(nt+1-t,block_size)/=0) cycle
       call thin_qr(ql,logl,err(2))
       if (err(2)/=dense_success) exit
     end do

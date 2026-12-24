@@ -7,12 +7,9 @@ submodule (Hamiltonian_main) ham_Z2_smod
   use WaveFunction_mod, only: WF_alloc
   use Z2_observables_mod, only: setup_z2_obs,record_z2_obs
   use QMC_runtime_var
-  use Z2_NH_model_mod, only: line_qr_interval, make_bonds, make_trial
+  use Z2_NH_model_mod, only: make_bonds, make_trial
   use Predefined_Int, only: Predefined_Int_Ising_SUN
-  use Z2_bond_mod, only: bond_logdet, accept_line
-  use Dense_projector_mod, only: dense_zero_weight
-  use Random_Wrap, only: ranf_wrap
-  use Control, only: Control_upgrade_Glob
+  use Z2_bond_mod, only: bond_logdet
   implicit none
   integer, parameter :: rk = kind(0.d0)
   type, extends(ham_base) :: ham_Z2
@@ -22,7 +19,6 @@ submodule (Hamiltonian_main) ham_Z2_smod
     procedure, nopass :: Obser
     procedure, nopass :: Hamiltonian_set_nsigma
     procedure, nopass :: S0
-    procedure, nopass :: projector_lines
 #ifdef HDF5
     procedure, nopass :: write_parameters_hdf5
 #endif
@@ -39,8 +35,6 @@ submodule (Hamiltonian_main) ham_Z2_smod
   !integer :: N_SUN = 2
   !logical :: Projector = .true.
   !logical :: Symm = .false.
-  logical :: Worldline = .true.
-  integer :: LineQR = 1
   integer :: N_part = -1   ! Explicit particles per spin
   real(kind=kind(0.d0)) :: Ham_g = 1.d0
   real(kind=kind(0.d0)) :: Ham_h = 1.d0
@@ -48,7 +42,7 @@ submodule (Hamiltonian_main) ham_Z2_smod
   real(kind=kind(0.d0)) :: Theta = 1.d0
   !#PARAMETERS END#
 
-  integer :: line_interval,probe_site
+  integer :: probe_site
   integer, allocatable :: displacement(:,:)
   type(Lattice) :: latt
   type(Unit_cell) :: cell
@@ -91,15 +85,13 @@ contains
     call require(N_part>=1 .and. N_part<=L1*L2,'Specify N_part between 1 and L1*L2 per spin')
     call require(N_SUN==2 .and. Projector .and. .not.Symm,'Require N_SUN=2, Projector=T, Symm=F')
     call require(all(ieee_is_finite([Ham_g,Ham_h,Dtau,Theta])),'Nonfinite g, h, Dtau or Theta')
-    call require(Ham_h>=0 .and. Dtau>0 .and. Theta>0,'Require Ham_h >= 0 and Dtau, Theta > 0')
+    call require(Ham_h>0 .and. Dtau>0 .and. Theta>0,'Require Ham_h > 0 for sequential updates and positive Dtau, Theta')
     steps=Theta/Dtau
     call require(steps>=0.5_rk .and. 2*steps<real(huge(Ltrot),rk),'Theta/Dtau out of range')
     Thtrot=nint(steps)
     call require(abs(real(Thtrot,rk)-steps)<=64*epsilon(steps)*max(1._rk,steps),'Theta/Dtau must be integral')
     Ltrot=2*Thtrot
     call require(get_Nwrap()>0 .and. get_Ltau()==0,'Require positive Nwrap and Ltau=0')
-    call require(LineQR>=1,'LineQR must be positive')
-    call require(Worldline .or. Ham_h>0,'Ham_h=0 requires Worldline=.true. for static gauge histories')
     call require(get_NSweep()>0 .and. get_NBin()>0,'Require positive NSweep and NBin')
     call require(get_LOBS_ST()==0 .and. get_LOBS_EN()==0,'Use default LOBS_ST=LOBS_EN=0 for midpoint')
     call require(get_sequential(),'Require Sequential=T')
@@ -112,10 +104,9 @@ contains
     call require(cell%Norb==1 .and. Ndim==L1*L2,'Invalid orbital mapping')
     call make_bonds(latt,cell%N_coord,bonds,status,invlist(:,1))
     call require(status==0,'Invalid bond geometry')
-    line_interval=line_qr_interval(bonds,Ndim,Ham_g*Dtau,.false.,LineQR,Thtrot)
     N_FL=1
     kink=tanh(Dtau*Ham_h)
-    call require(Ham_h==0._rk.or.kink>sqrt(tiny(1._rk)),'Positive h*Dtau too small for local S0 ratios')
+    call require(kink>sqrt(tiny(1._rk)),'Positive h*Dtau too small for local S0 ratios')
     allocate(Op_T(0,1),Op_V(size(bonds,2),1),WF_L(1),WF_R(1))
     do b=1,size(bonds,2)
       call Predefined_Int_Ising_SUN(Op_V(b,1),bonds(1,b),bonds(2,b),Dtau,Ham_g)
@@ -138,8 +129,6 @@ contains
       open(newunit=unit_info,file='info',position='append',status='unknown')
       write(unit_info,*) 'Z2 Hermitian projector ',trim(Lattice_type),L1,L2
       write(unit_info,*) 'Sites, bonds, fields',Ndim,size(bonds,2),size(Op_V,1)
-      write(unit_info,*) 'LineQR requested and effective',LineQR,line_interval
-      write(unit_info,*) 'Worldline enabled',Worldline
       write(unit_info,*) 'Local Propose_S0',get_Propose_S0()
       write(unit_info,*) 'g, h, Dtau, Theta',Ham_g,Ham_h,Dtau,Theta
       write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Thtrot,get_NSweep(),get_NBin()
@@ -193,60 +182,18 @@ contains
     integer :: delta
     S0=1._rk
     if (Hs_new==nsigma%f(n,nt)) return
-    if (Ham_h==0._rk) then
-      S0=0._rk
-      return
-    endif
     delta=0
     if (nt>1) delta=delta+nsigma%i(n,nt)*nsigma%i(n,nt-1)
     if (nt<Ltrot) delta=delta+nsigma%i(n,nt)*nsigma%i(n,nt+1)
     S0=kink**delta
   end function
 
-  subroutine projector_lines(changed)
-    logical, intent(out) :: changed
-    integer :: b,status
-    real(rk) :: current,proposed,u
-    logical :: accepted
-    changed=.false.
-    if (.not.allocated(z)) then
-      call require(all(abs(real(nsigma%f,rk))==1._rk.and.aimag(nsigma%f)==0._rk),'Expected real Ising signs')
-      allocate(z(size(bonds,2),Ltrot))
-      if (Ham_h==0._rk) call require(all(nsigma%f(:,2:)==nsigma%f(:,:Ltrot-1)),'Kinks forbidden at h=0')
-    endif
-    if (.not.Worldline) return
-    z=nint(real(nsigma%f,rk))
-    call bond_logdet(bonds,z,Dtau*Ham_g,trial,current,status,line_interval)
-    call require(status==0,'Invalid starting overlap')
-    do b=1,size(bonds,2)
-      if (ranf_wrap(0)>=0.5_rk) cycle
-      z(b,:)=-z(b,:)
-      call bond_logdet(bonds,z,Dtau*Ham_g,trial,proposed,status,line_interval)
-      call require(status==0.or.status==dense_zero_weight,'Worldline factorization failed')
-      accepted=.false.
-      if (status==0) then
-        do
-          u=ranf_wrap(0)
-          if (u>0._rk.and.u<1._rk) exit
-        enddo
-        ! One bond sign multiplies BOTH hopping directions. The whole
-        ! line leaves every kink invariant and both colors are identical.
-        accepted=accept_line(current,proposed,u)
-      endif
-      call Control_upgrade_Glob(accepted,real(Ltrot,rk))
-      if (accepted) then
-        current=proposed
-        changed=.true.
-      else
-        z(b,:)=-z(b,:)
-      endif
-    enddo
-    if (changed) nsigma%f=cmplx(z,0,kind=rk)
-  end subroutine
-
   subroutine Alloc_obs(Ltau)
     integer, intent(in) :: Ltau
     call require(Ltau==0,'No time-displaced measurements')
+    ! ALF has loaded the initial configuration or restart at this point.
+    call require(all(abs(real(nsigma%f,rk))==1._rk.and.aimag(nsigma%f)==0._rk),'Expected real Ising signs')
+    allocate(z(size(bonds,2),Ltrot))
     call setup_z2_obs(Obs_scal,latt,L1,L2,cell%N_coord,bonds,.false.,displacement)
     probe_site=0
   end subroutine
@@ -281,7 +228,7 @@ contains
     enddo
     ! Cycle through sites without drawing any Monte Carlo random numbers.
     probe_site=mod(probe_site,Ndim)+1
-    ! Use the instantaneous fields on each ALF pass, including local-only runs.
+    ! Use the instantaneous fields on each ALF pass.
     z=nint(real(nsigma%f,rk))
     call bond_logdet(bonds,z,Dtau*Ham_g,trial,reference,status)
     call require(status==0,'Gauss denominator failed')

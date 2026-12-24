@@ -1,12 +1,12 @@
 # Implement the two-field non-Hermitian Z₂ gauge model in ALF
 
-**Implementation and validation protocol.** The branch is `Z2_non_hermitian`, created from local `master` at `224d0aa180e31ec8852c684845406e8182c46d0a`. Implement one Hamiltonian named `Z2_NH` for **both Square and Triangular**. The first release is a correctness reference for small systems in ALF's projector mode. Keep the full kinetic exponential on each time slice. Defer performance work until all deterministic checks pass.
+**Implementation and validation protocol.** The branch is `Z2`, created from local `master` at `224d0aa180e31ec8852c684845406e8182c46d0a`. Implement one Hamiltonian named `Z2_NH` for **both Square and Triangular**. The first release is a correctness reference for small systems in ALF's projector mode. Keep the full kinetic exponential on each time slice. Defer performance work until all deterministic checks pass.
 
 ## Working agreement for every implementation agent
 
 1. Read this entire file. In the repository root run `git status -sb`, `git branch --show-current`, `git remote -v` and `git merge-base --is-ancestor 224d0aa1 HEAD`. Continue from the latest integrated work on this branch. Never recreate the branch from master. Keep unrelated work, existing run directories and untracked reports intact. Use a fresh worktree for clean builds if necessary.
-2. **Implement first.** Work in small local commits. Use separate worktrees for numerics, model/sampling and independent test code. Integrate their reviewed commits on `Z2_non_hermitian`. Prepare tests alongside the source. Local checks are limited to source review, syntax and compilation. Never execute benchmarks or simulations on the local machine.
-3. **Publish the complete implementation to origin.** Verify `git remote get-url --push origin` points to javaeth/ALF. Use `git push -u origin HEAD:refs/heads/Z2_non_hermitian` and compare `git rev-parse HEAD` with `git ls-remote --heads origin refs/heads/Z2_non_hermitian`. No force pushes, upstream pushes or changes to master.
+2. **Implement first.** Work in small local commits. Use separate worktrees for numerics, model/sampling and independent test code. Integrate their reviewed commits on `Z2`. Prepare tests alongside the source. Local checks are limited to source review, syntax and compilation. Never execute benchmarks or simulations on the local machine.
+3. **Publish the complete implementation to origin.** Verify `git remote get-url --push origin` points to javaeth/ALF. Use `git push -u origin HEAD:refs/heads/Z2` and compare `git rev-parse HEAD` with `git ls-remote --heads origin refs/heads/Z2`. No force pushes, upstream pushes or changes to master.
 4. **Only after the push**, use the configured SSH host `melmac`. Locate the work directory, create `Z2 Non-Hermitian` there and clone the branch from origin into its ALF subdirectory. Verify the SHA. Run all validation there, including the step 0 baseline in a separate worktree at 224d0aa1. Use a space-free symlink and logical working directory for ALF builds if necessary. Keep run data remote.
 5. For each correction, commit and push to origin, fast-forward the remote clone, rerun affected checks and record the actual tested revision. Never push to upstream. If blocked, report the exact failure and remaining checks.
 
@@ -65,7 +65,7 @@ $$
  \left(\prod_{t=1}^{M-1}\prod_a w(z_{a,t+1},z_{a,t})\right)
  \det[P^T B_M\cdots B_1 P]^2.
 $$
-The prefactor comes from the two outer half steps and trial amplitudes. **No link from M to 1.** Only configuration-independent constants may be dropped in sampling. For log ratios use the number of unlike links times $\log\tanh x$ and twice the one-spin log absolute determinant. Restore $F(x-\log 2)+F(M-1)\log\cosh x$ for absolute log weights. Use stable log-cosh and tanh formulas. Treat h=0 separately.
+The prefactor comes from the two outer half steps and trial amplitudes. **No link from M to 1.** Only configuration-independent constants may be dropped in sampling. For log ratios use the number of unlike links times $\log\tanh x$ and twice the one-spin log absolute determinant. Restore $F(x-\log 2)+F(M-1)\log\cosh x$ for absolute log weights. Use stable log-cosh and tanh formulas. Treat h=0 separately in fixed-history calculations. Require h>0 for Monte Carlo sampling.
 
 At the midpoint set
 $$
@@ -159,11 +159,10 @@ Compare to direct products on short histories at multiple cuts, including differ
 Add testable routines in `Prog/Z2_NH_sampling_mod.F90`. Store a history as integer `z(F,M)` with exact ±1 values. Provide log gauge weight, a proposal routine and a log Metropolis test. Use ALF `Random_Wrap` in production and injected draws in unit tests.
 
 - Start cold with all signs +1 across time, a symmetric constant K and positive trial overlap. On restart use the stored history and RNG. Reject malformed or zero-weight restart data with a clear error.
-- At h>0 visit every (field,time) and independently choose to propose a flip with probability 1/2. Then visit each field and optionally flip its full worldline with probability 1/2. At h=0 allow only constant worldlines and these whole-line proposals. Never evaluate log(0) or move one slice at h=0.
-- Once per sweep also propose a fresh independent history with nonzero probability, e.g. 1/2. Draw independent fair signs at h>0, or one fair sign per worldline at h=0. This symmetric proposal gives every allowed history a direct route around possible determinant zeros. Include the no-op probabilities to avoid deterministic cycling at g=h=0.
-- For each attempted move compute new and old log weights from complete histories. For positive weights accept when $\log u<\min(0,\log W'-\log W)$ with uniform $0<u<1$. Reject exactly zero new weight. Keep the accepted history and associated G together. Accumulate acceptance via `Control_upgrade` for attempted updates. A full fixed-order sweep preserves the measure by composition of invariant kernels.
+- Require h>0. Visit each (field,time) once in sequence and independently propose a single sign flip with probability 1/2. With h=0 there is no way to change a time-independent configuration by local flips. At small positive h, test mixing separately.
+- For each attempt compute the temporal weight ratio b and squared fermion determinant ratio f. With `GaugeScreen` enabled, apply the gauge test first and use acceptance probability min(1,b) min(1,f). Otherwise use min(1,b f). Reject exactly zero new weight. Record attempts with `Control_upgrade`. Recompute the midpoint after the scan.
 
-Exhaust a one-bond short history space. Check each elementary proposal kernel for detailed balance including self transitions, test the composed sweep for stationarity, and compare endpoint, interior and whole-line ratios to direct products. Verify only one temporal link touches each endpoint. At h=0 check connectivity of static histories, and at g=0 check the exact single-link kink probability $(1-e^{-2x})/2$.
+Exhaust a one-bond short history space. Check each local kernel for detailed balance including self transitions, test the composed sweep for stationarity and compare endpoint and interior ratios to direct products. Verify only one temporal link touches each endpoint. At h=0 test fixed histories and reject requests for sampling.
 
 ### 6. Add the opt-in projector dispatch to ALF
 
@@ -191,11 +190,13 @@ evaluate_history
     project(B, P, M/2) -> logabsdet, G, status
     return log_gauge + 2*logabsdet, G, status
 
-attempt
-    propose into a separate history
-    evaluate_history(proposed) -> candidate
-    on acceptance replace history, logW and G together
-    on rejection discard candidate without touching current state
+sequential sweep
+    cache slice exponentials and stabilized left suffixes
+    for each time slice
+        test individual field flips using the current slice and right prefix
+        commit each accepted sign and its exponential immediately
+        advance the stabilized right prefix with the final slice
+    project the accepted slices at the midpoint and update logW
 ```
 
 Compare Fortran output to step 1 on fixed histories for both cycles and periodic geometries. Check each update against independent full ratios, including rejection followed by acceptance. Flip a spatial star at **all** times and verify invariance of W and energies and covariance of G. Verify the determinant is squared exactly once. Exhaust both two-slice cycles through the Fortran evaluator, summing with a stable common scale. Reproduce the table within $10^{-10}$. Skip zero-weight terms without evaluating singular Green functions. For g=0 check the summed denominator $e^{2\Theta hF}$, $E_K=0$, $\langle E_X\rangle=-hF$ and density $2p/N$. For h=0 compare to a direct static sum. Test small positive h separately.
@@ -211,7 +212,7 @@ Implement these callbacks.
 - `dense_sweep` runs step 7, writes the accepted signs back to `nsigma%f`, and returns the complex ALF array `GR(:,:,1)` with zero imaginary part. Use the same state for measurement and `nsigma%out`. Keep the RNG sequence under ALF's seed and checkpoint handling.
 - `Alloc_obs` uses `Obser_Vec_make` on four length-one scalars named `Ener`, `Kin`, `Trans`, `Density`. `Obser` calls the tested midpoint routine, increments each counter and average-sign accumulator once, and adds each value with unit phase and weight. Use inherited `Init_obs` and `Pr_obs`. Confirm bin counts, normalizations and file names in both the raw output and analysis. Validate Gauss law with the explicit operator tests, never a hard-coded measured +1.
 
-Require `Model='Z2_NH'`, either lattice, finite couplings, h≥0, positive finite Dtau and Theta, Θ/Dtau integral within floating-point tolerance and safe integer bounds. Use a missing-value sentinel for N_part and require explicit 0≤p≤N. Require Projector true, N_SUN=2, Symm false, NSweep and NBin positive, Nwrap=1 (QR every slice), Sequential true, Ltau=0 and default measurement ranges. Reject Propose_S0, generic global/τ moves, Langevin, HMC, all MALA modes, tempering and incompatible replica paths. Check enabled flags rather than inactive default counts. Use ALF's `Terminate_on_error` and name the rejected option. Exercise invalid settings and ensure other Hamiltonians retain their supported modes.
+Require `Model='Z2_NH'`, either lattice, finite couplings, h>0, positive finite Dtau and Theta, Θ/Dtau integral within floating-point tolerance and safe integer bounds. Use a missing-value sentinel for N_part and require explicit 0≤p≤N. Require Projector true, N_SUN=2, Symm false, NSweep and NBin positive, Nwrap=1 (QR every slice), Sequential true, Ltau=0 and default measurement ranges. Reject Propose_S0, generic global/τ moves, Langevin, HMC, all MALA modes, tempering and incompatible replica paths. Check enabled flags rather than inactive default counts. Use ALF's `Terminate_on_error` and name the rejected option. Exercise invalid settings and ensure other Hamiltonians retain their supported modes.
 
 ### 9. Ship runnable inputs and verify both periodic lattices
 
@@ -246,13 +247,13 @@ do
 done
 ```
 
-Add an automated test in `testsuite/Z2_NH/` invoked from CTest under the appropriate build conditions. Assert N=9, M=4, F=36 or 54, phase +1, finite observables, density 2/3 and per-bin Ener=Kin+Trans to file precision. Repeat at h=0 with static fields, and at g=0. Compare an uninterrupted run against a split run with `confout_0` copied to `confin_0` in a fresh directory, including metadata and any HDF5 suffix. Check identical next histories and observables. Check that bad metadata and invalid signs fail before sampling. Run the normal serial build, MPI independent chains and HDF5 where available. Explicitly document any untested build variants.
+Add an automated test in `testsuite/Z2_NH/` invoked from CTest under the appropriate build conditions. Assert N=9, M=4, F=36 or 54, phase +1, finite observables, density 2/3 and per-bin Ener=Kin+Trans to file precision. Repeat at g=0. Confirm that h=0 fails before sampling. Compare an uninterrupted run against a split run with `confout_0` copied to `confin_0` in a fresh directory, including metadata and any HDF5 suffix. Check identical next histories and observables. Check that bad metadata and invalid signs fail before sampling. Run the normal serial build, MPI independent chains and HDF5 where available. Explicitly document any untested build variants.
 
 ### 10. Validate convergence and publish the reproducibility record
 
 - On the isolated triangle and square, compare exact continuous evolution to split-step evolution at fixed Θ with δ, δ/2 and δ/4. Check for second-order convergence of generic nonzero errors before roundoff. Separately increase Θ at fixed small δ for a case with verified real isolated leading eigenvalue and trial overlaps. Compare left/right eigenvector observables against the projected limit. Allow nonmonotone convergence.
-- On both periodic geometries test several nonsymmetric fixed histories with independent Python indexing and direct products. For a tractable periodic Monte Carlo check, use a 2×2 square at h=0, where F=16 gives 65,536 static histories. For the triangular case use g=0 and the analytic link distribution, plus the interacting isolated triangle enumeration. Avoid full enumeration of large periodic spacetime volumes.
-- Run multiple seeded chains with warm-up bins removed, report autocorrelation and blocked standard errors. Compare nontrivial measurements with independent references within a predeclared statistical tolerance, e.g. five combined standard errors. Investigate discrepancies without changing seeds to obtain a pass. Keep statistical runs separate from deterministic CI checks. Test positive and negative g, h=0, small and large h, and p=0,1,interior,N. For large h control δh before interpreting any fixed $g^2/h$ trend. A hard-core-boson comparison is a later physics benchmark.
+- On both periodic geometries test several nonsymmetric fixed histories with independent Python indexing and direct products. For a tractable exact enumeration, use a 2×2 square at h=0, where F=16 gives 65,536 static histories. For the triangular case use g=0 and the analytic link distribution, plus the interacting isolated triangle enumeration. Avoid full enumeration of large periodic spacetime volumes.
+- Run multiple seeded chains with warm-up bins removed, report autocorrelation and blocked standard errors. Compare nontrivial measurements with independent references within a predeclared statistical tolerance, e.g. five combined standard errors. Investigate discrepancies without changing seeds to obtain a pass. Keep statistical runs separate from deterministic CI checks. Test positive and negative g, small and large positive h, and p=0,1,interior,N. For large h control δh before interpreting any fixed $g^2/h$ trend. A hard-core-boson comparison is a later physics benchmark.
 - Repeat step 0, including the legacy Hermiticity rejection and stock projector regression. Add user documentation for the Hamiltonian, supported options, boundary state, limitations of trial overlap, parameter and observable units, and reproduction commands. Record reference versus observed values, tolerances, tested commit IDs, compiler flags and failures in `testsuite/Z2_NH/README.md`. Push the final documentation commit to origin and verify its remote SHA.
 
 **Completion requires** both lattice choices through `Prog/ALF.out`, independent reproduction of both reference rows, correct Gauss sector and left propagation, passing acceptance/restart checks and no new legacy failures. Leave acceleration, delayed updates, specialized rank decompositions and performance benchmarking for a separate phase. Keep this dense implementation as a reference for that work.

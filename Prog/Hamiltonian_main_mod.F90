@@ -154,8 +154,6 @@
       contains
         ! A positive field count selects full-slice projector sampling.
         ! No ordinary Op_V metadata or Hermitian factorization is used.
-        ! Optional, independently accepted moves before the standard projector sweep.
-        procedure, nopass :: projector_lines => projector_lines_base
         procedure, nopass :: dense_field_count => dense_field_count_base
         procedure, nopass :: dense_start => dense_start_base
         procedure, nopass :: dense_sweep => dense_sweep_base
@@ -232,11 +230,6 @@
 !!$      end interface
       
     contains
-
-    subroutine projector_lines_base(changed)
-      logical, intent(out) :: changed
-      changed=.false.
-    end subroutine
 
     integer function dense_field_count_base()
       dense_field_count_base = 0
