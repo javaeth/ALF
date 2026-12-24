@@ -10,7 +10,7 @@ module Dense_projector_mod
   integer, parameter, public :: dense_bad_input=2, dense_nonfinite=3
   integer, parameter, public :: dense_no_convergence=4, dense_lapack_error=5
   integer, parameter, public :: dense_rank_loss=6, dense_unstable=7
-  public :: slice_exp, project, thin_qr, slice_logdet
+  public :: slice_exp, project, thin_qr, slice_logdet, overlap_logdet
   interface
     subroutine dgeqrf(m,n,a,lda,tau,work,lwork,info)
       import dp
@@ -33,6 +33,14 @@ module Dense_projector_mod
       integer, intent(out) :: ipiv(*),info
       real(dp), intent(inout) :: a(lda,*)
     end subroutine dgetrf
+    subroutine dgecon(norm,n,a,lda,anorm,rcond,work,iwork,info)
+      import dp
+      character, intent(in) :: norm
+      integer, intent(in) :: n,lda
+      real(dp), intent(in) :: a(lda,*),anorm
+      real(dp), intent(out) :: rcond,work(*)
+      integer, intent(out) :: iwork(*),info
+    end subroutine dgecon
     subroutine dgetrs(trans,n,nrhs,a,lda,ipiv,b,ldb,info)
       import dp
       character, intent(in) :: trans
@@ -215,6 +223,49 @@ contains
     enddo
     if (ieee_is_finite(value)) status=dense_success
   end subroutine slice_logdet
+
+  ! Determinant only, for proposals which do not need a Green function.
+  ! Return an estimate of the reciprocal condition number for the caller's
+  ! stability check. Never interpret a small value as a zero weight.
+  subroutine overlap_logdet(left,right,value,rcond,status)
+    real(dp), intent(in) :: left(:,:),right(:,:)
+    real(dp), intent(out) :: value,rcond
+    integer, intent(out) :: status
+    real(dp), allocatable :: c(:,:),work(:)
+    integer, allocatable :: piv(:),iwork(:)
+    real(dp) :: norm
+    integer :: p,j,info
+    p=size(right,2)
+    value=0.d0; rcond=1.d0
+    status=dense_bad_input
+    if (any(shape(left)/=shape(right))) return
+    status=dense_success
+    if (p==0) return
+    allocate(c(p,p),piv(p),work(4*p),iwork(p))
+    c=matmul(transpose(left),right)
+    status=dense_nonfinite
+    if (.not.all(ieee_is_finite(c))) return
+    norm=maxval(sum(abs(c),dim=1))
+    call dgetrf(p,p,c,p,piv,info)
+    status=dense_lapack_error
+    if (info<0) return
+    status=dense_zero_weight
+    if (info>0) return
+    status=dense_nonfinite
+    if (.not.all(ieee_is_finite(c))) return
+    do j=1,p
+      value=value+log(abs(c(j,j)))
+    enddo
+    if (.not.ieee_is_finite(value)) return
+    call dgecon('1',p,c,p,norm,rcond,work,iwork,info)
+    status=dense_lapack_error
+    if (info/=0) return
+    status=dense_nonfinite
+    if (.not.ieee_is_finite(rcond)) return
+    ! Also guard small absolute overlaps (e.g. a one-particle near zero).
+    rcond=rcond*min(1.d0,norm)
+    status=dense_success
+  end subroutine overlap_logdet
 
   subroutine project(B,P,m,logabsdet,G,status)
     real(dp), intent(in) :: B(:,:,:),P(:,:)
