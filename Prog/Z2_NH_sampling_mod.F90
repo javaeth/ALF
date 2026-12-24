@@ -17,10 +17,11 @@ module Z2_NH_sampling_mod
   end interface
 contains
   ! Includes both normalized boundaries and every OPEN temporal link.
-  subroutine gauge_log_weight(z,h,dt,logweight,status)
+  subroutine gauge_log_weight(z,h,dt,logweight,status,relative)
     integer, intent(in) :: z(:,:)
     real(dp), intent(in) :: h,dt
     real(dp), intent(out) :: logweight
+    real(dp), optional, intent(out) :: relative
     integer, intent(out) :: status
     integer :: nt,nf,t
     real(dp) :: x,logcosh,logtanh,kinks
@@ -42,6 +43,7 @@ contains
         return
       end if
       logweight=-real(nf,dp)*log(2._dp)
+      if (present(relative)) relative=0._dp
     else
       ! Avoid cancellation in log(cosh x) at small x, overflow at large x.
       if (x<1._dp) then
@@ -55,19 +57,21 @@ contains
       else
         logtanh=log(tanh(x))
       end if
+      if (present(relative)) relative=kinks*logtanh
       logweight=real(nf,dp)*(x-log(2._dp))+real(nf,dp)*real(nt-1,dp)*logcosh+kinks*logtanh
     end if
     if (.not.ieee_is_finite(logweight)) return
     status=0
   end subroutine gauge_log_weight
 
-  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status)
+  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative)
     integer, intent(in) :: z(:,:),bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
     real(dp), intent(out) :: logW,G(:,:)
+    real(dp), optional, intent(out) :: relative
     integer, intent(out) :: status
     real(dp), allocatable :: K(:,:),B(:,:,:)
-    real(dp) :: loggauge,logdet
+    real(dp) :: loggauge,logdet,loglinks
     integer :: n,nt,t
     G=0._dp; logW=ieee_value(0._dp,ieee_negative_inf); status=2
     n=size(P,1); nt=size(z,2)
@@ -75,7 +79,7 @@ contains
     if (size(G,1)/=n .or. size(G,2)/=n) return
     if (size(bonds,1)/=2 .or. size(z,1)/=2*size(bonds,2)) return
     if (.not.all(ieee_is_finite(P))) return
-    call gauge_log_weight(z,h,dt,loggauge,status)
+    call gauge_log_weight(z,h,dt,loggauge,status,loglinks)
     if (status/=0) return
     allocate(K(n,n),B(n,n,nt))
     do t=1,nt
@@ -87,6 +91,8 @@ contains
     call project(B,P,nt/2,logdet,G,status)
     if (status/=0) return
     logW=loggauge+2._dp*logdet
+    ! Remove the extensive field-independent term before subtracting log weights.
+    if (present(relative)) relative=loglinks+2._dp*logdet
     if (.not.ieee_is_finite(logW) .or. .not.all(ieee_is_finite(G))) then
       status=2
       return
@@ -113,10 +119,10 @@ contains
     integer, allocatable :: candidate(:,:)
     real(dp), allocatable :: candidateG(:,:)
     integer :: a,t
-    real(dp) :: u,newlog
+    real(dp) :: u,newlog,old_relative,new_relative
     logical :: accepted
     ! Recompute old state; reject malformed/zero-weight restarts before any move.
-    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status)
+    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative)
     if (status/=0) return
     allocate(candidate(size(z,1),size(z,2)),candidateG(size(G,1),size(G,2)))
     if (h>0._dp) then
@@ -173,7 +179,7 @@ contains
 
     subroutine attempt()
       integer :: candidate_status
-      call evaluate_history(candidate,bonds,coupling,h,dt,P,newlog,candidateG,candidate_status)
+      call evaluate_history(candidate,bonds,coupling,h,dt,P,newlog,candidateG,candidate_status,new_relative)
       if (candidate_status/=0 .and. candidate_status/=1) then
         status=candidate_status
         return
@@ -182,11 +188,12 @@ contains
       if (candidate_status==0) then
         call draw(u)
         if (status/=0) return
-        accepted=metropolis_accept(logW,newlog,u)
+        accepted=metropolis_accept(old_relative,new_relative,u)
       end if
       call Control_upgrade(accepted)
       if (accepted) then
         z=candidate; logW=newlog; G=candidateG
+        old_relative=new_relative
       end if
     end subroutine attempt
   end subroutine sweep

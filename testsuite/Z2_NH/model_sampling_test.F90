@@ -6,7 +6,7 @@ program model_sampling_test
   integer, parameter :: dp=kind(0.d0)
   integer :: bonds(2,3),z(6,2),status,a,i
   integer, allocatable :: stars(:,:),counts(:)
-  real(dp) :: K(3,3),K2(3,3),P(3,1),green(3,3),energy(3),density,logw,expected
+  real(dp) :: K(3,3),K2(3,3),P(3,1),green(3,3),energy(3),density,logw,expected,relative
   bonds(:,1)=[1,2]; bonds(:,2)=[2,3]; bonds(:,3)=[3,1]
   z=1
   call make_trial(P)
@@ -56,6 +56,13 @@ program model_sampling_test
   call check(abs(energy(2))<1.e-14_dp,'zero kinetic energy')
   call check(abs(energy(3)+3.3_dp*tanh(0.1375_dp))<1.e-13_dp,'equal-link midpoint transverse insertion')
   call check(abs(energy(1)-sum(energy(2:3)))<1.e-14_dp,'energy sum')
+  ! At very large h the absolute log normalization can dwarf log(det^2).
+  ! The log ratio used in Metropolis must still resolve the fermion term.
+  call evaluate_history(z,bonds,0.8_dp,1.e20_dp,0.25_dp,P,logw,green,status,relative)
+  call check(status==0,'large transverse-field weight')
+  expected=2._dp*log((exp(-0.8_dp)+2._dp*exp(0.4_dp))/3._dp)
+  call check(abs(relative-expected)<1.e-12_dp,'relative log weight retains fermion factor')
+
 contains
   subroutine check(ok,message)
     logical, intent(in) :: ok
