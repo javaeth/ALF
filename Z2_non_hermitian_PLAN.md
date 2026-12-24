@@ -1,26 +1,14 @@
 # Implement the two-field non-Hermitian Z₂ gauge model in ALF
 
-**Planning document only.** The branch is `Z2_non_hermitian`, created from local `master` at `224d0aa180e31ec8852c684845406e8182c46d0a`. Implement one Hamiltonian named `Z2_NH` for **both Square and Triangular**. The first release is a correctness reference for small systems in ALF's projector mode. Keep the full kinetic exponential on each time slice. Defer performance work until all deterministic checks pass.
+**Implementation and validation protocol.** The branch is `Z2_non_hermitian`, created from local `master` at `224d0aa180e31ec8852c684845406e8182c46d0a`. Implement one Hamiltonian named `Z2_NH` for **both Square and Triangular**. The first release is a correctness reference for small systems in ALF's projector mode. Keep the full kinetic exponential on each time slice. Defer performance work until all deterministic checks pass.
 
 ## Working agreement for every implementation agent
 
 1. Read this entire file. In the repository root run `git status -sb`, `git branch --show-current`, `git remote -v` and `git merge-base --is-ancestor 224d0aa1 HEAD`. Continue from the latest integrated work on this branch. Never recreate the branch from master. Keep unrelated work, existing run directories and untracked reports intact. Use a fresh worktree for clean builds if necessary.
-2. **One small, tested commit per numbered step below. Push each passing commit immediately to origin.** Split larger steps into smaller buildable commits. Include the relevant test in the same commit as the change. State the command and result in the commit body or handoff. Stage explicit paths only. Never commit generated Fortran includes, build products, local seeds from runs or Monte Carlo output.
-3. For the integrating checkout, verify `git remote get-url --push origin` points to `javaeth/ALF`. Use the following after each step, substituting the actual paths and subject. The base master tracks upstream, so use an explicit remote and refspec even after tracking is set.
-
-   ```sh
-   test "$(git branch --show-current)" = Z2_non_hermitian || exit 1
-   git add -- path/to/source path/to/test
-   git diff --cached --check
-   git diff --cached --stat
-   git commit -m "<step subject>" -m "<tests and results>"
-   git push -u origin HEAD:refs/heads/Z2_non_hermitian
-   git rev-parse HEAD
-   git ls-remote --heads origin refs/heads/Z2_non_hermitian
-   ```
-
-   Compare the two hashes. On a non-fast-forward rejection, fetch **origin**, inspect divergence, integrate the other work and rerun tests. Never force-push, push to upstream, or change either master. If a push is blocked, report the exact commit and error.
-4. For later parallel work, give each worker a separate worktree and a unique topic branch off the agreed integration commit. Push each worker commit to `origin HEAD:refs/heads/<worker-branch>`. Only the integrator advances `Z2_non_hermitian`, one reviewed commit at a time, testing and pushing each. Coordinate shared Makefiles and CMake edits through the integrator, who owns Hamiltonian registration and driver edits. Agree on array layouts before parallelizing. Return SHAs, tests and unresolved discrepancies.
+2. **Implement first.** Work in small local commits. Use separate worktrees for numerics, model/sampling and independent test code. Integrate their reviewed commits on `Z2_non_hermitian`. Prepare tests alongside the source. Local checks are limited to source review, syntax and compilation. Never execute benchmarks or simulations on the local machine.
+3. **Publish the complete implementation to origin.** Verify `git remote get-url --push origin` points to javaeth/ALF. Use `git push -u origin HEAD:refs/heads/Z2_non_hermitian` and compare `git rev-parse HEAD` with `git ls-remote --heads origin refs/heads/Z2_non_hermitian`. No force pushes, upstream pushes or changes to master.
+4. **Only after the push**, use the configured SSH host `melmac`. Locate the work directory, create `Z2 Non-Hermitian` there and clone the branch from origin into its ALF subdirectory. Verify the SHA. Run all validation there, including the step 0 baseline in a separate worktree at 224d0aa1. Use a space-free symlink and logical working directory for ALF builds if necessary. Keep run data remote.
+5. For each correction, commit and push to origin, fast-forward the remote clone, rerun affected checks and record the actual tested revision. Never push to upstream. If blocked, report the exact failure and remaining checks.
 
 ## Physics contract
 
@@ -110,7 +98,7 @@ Report total energies and density per site. For very small positive x evaluate t
 
 ## Commit sequence and verification
 
-Each heading is a suggested commit subject. Run the stated checks, commit and push before moving on. Steps 1, 2, 3, 5 and 6 can begin independently after step 0. Step 4 needs 3. Step 7 needs 2–4. Integrate 8–10 in order. A worker can prepare the independent references and final comparison harness while the Fortran changes proceed.
+Each heading is a suggested commit subject. Step numbers identify work packages. Prepare the source and tests first, then execute all checks in the remote clone following the working agreement. Steps 1, 2, 3, 5 and 6 can begin independently before remote validation. Step 4 needs 3. Step 7 needs 2–4. Integrate 8–10 in order. A worker can prepare the independent references and final comparison harness while the Fortran changes proceed.
 
 ### 0. Record reproducible baseline and test commands
 
@@ -188,7 +176,7 @@ In `Prog/main.F90` use these integration points in execution order.
 3. Isolate legacy stabilization allocation, initial WRAPUL/CGR, update-scheme setup and associated logging behind the legacy branch. Allocate GR in both paths. Call `ham%dense_start()` after field read and before the first sweep. Keep a single common bin loop. At the top of the NSW loop, when dense, call `ham%dense_sweep(GR)`, set phase to complex +1 and MC weight to 1, call `ham%Obser(GR,Phase,Thtrot,Mc_step_weight)` once and cycle the NSW loop. Preserve `Init_obs`, `Pr_obs`, checkpoint output and bin timing. Never fall through to a second sweep.
 4. Match all allocations with cleanup. Guard legacy UDV, scratch arrays, Langevin method calls and cleanup. Keep the common WF, GR, field, control, MPI, finish-time and RUNNING-file lifecycle. For dense mode supply initialized scheme labels to `Control_Print` or use a dedicated summary. Avoid calls on uninitialized objects.
 
-Run existing CTest, the seeded stock example, and a legacy projector case before registration. Check identical inputs give baseline observables within floating-point tolerance. Exercise the new dispatch via a small test double or the integration test in step 8.
+Run existing CTest, the seeded stock example, and a legacy projector case against the baseline after registration. Check identical inputs give baseline observables within floating-point tolerance. Exercise the new dispatch via a small test double or the integration test in step 8.
 
 ### 7. Combine the model, dense weights, sampler and midpoint observables
 
