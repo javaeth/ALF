@@ -1,4 +1,4 @@
-"""Replaying a scan with more projection workers must preserve every draw."""
+"""Check seeded initialization and reproducible scans with more projection workers."""
 import os
 import re
 from pathlib import Path
@@ -11,6 +11,24 @@ FILES = ROOT / 'Scripts_and_Parameters_files'
 OUTPUTS = ['Ener_scal', 'Kin_scal', 'Density_scal', 'Trans_scal', 'confout_0', 'confout_z2.meta',
            'Spin_scal','Pair_scal','DensityDensity_scal','Gauss_scal','Flux_scal',
            'Bond_scal','BondBond_scal','FluxFlux_scal']
+
+
+def initial_signs(model, lattice, seed):
+    # Suppress kinks and local flips for one sweep so the checkpoint exposes
+    # the fresh spatial signs. No sampling estimate is taken at this field.
+    with tempfile.TemporaryDirectory() as tmp:
+        run = Path(tmp)
+        p = (FILES/model/lattice/'parameters').read_text()
+        p = p.replace('Ham_h=0.55d0', 'Ham_g=0.d0, Ham_h=1.d-18')
+        p = p.replace('NSweep=3, NBin=2', 'NSweep=1, NBin=1')
+        (run/'parameters').write_text(p)
+        (run/'seeds').write_text(f'{seed}\n')
+        subprocess.run([ROOT/'Prog/ALF.out'], cwd=run, check=True, timeout=30,
+                       env=dict(os.environ, OMP_NUM_THREADS='1'))
+        fields = 9 * (2 if lattice=='Square' else 3) * (2 if model=='Z2_NH' else 1)
+        z = (run/'confout_0').read_text().split()[-4*fields:]
+        assert set(z) == {'1', '-1'} and z == z[:fields]*4
+        return z[:fields]
 
 
 def replay(model, lattice, workers):
@@ -60,6 +78,9 @@ def replay(model, lattice, workers):
 if __name__ == '__main__':
     for model in ('Z2', 'Z2_NH'):
         for geometry in ('Square', 'Triangular'):
+            signs = initial_signs(model, geometry, 790789)
+            assert signs == initial_signs(model, geometry, 790789)
+            assert signs != initial_signs(model, geometry, 452938)
             serial = replay(model, geometry, 1)
             parallel = replay(model, geometry, 3)
             for name in serial:

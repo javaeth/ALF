@@ -25,8 +25,35 @@ cp Scripts_and_Parameters_files/Z2/Square/parameters Scripts_and_Parameters_file
 ```
 
 - In `&VAR_Z2`, omit `Ham_g` for unit hopping. Set `Ham_h` to a positive field and `N_part` to 1 through N per spin. Use `Projector=.true.`, `Symm=.false.`, `N_SUN=2` and integral positive `Theta/Dtau`. The two sides have Theta/Dtau slices each.
-- In `&VAR_QMC`, use `Sequential=.true.`, `Ltau=0`, `LOBS_ST=LOBS_EN=0` and disable the generic global moves, MALA, HMC and Langevin. `Propose_S0=.true.` uses the bare gauge heat bath to propose local flips. With `.false.` ALF tests the joint Metropolis ratio. Choose positive Nwrap for the ALF sequential passes.
+- In `&VAR_QMC`, use `Sequential=.true.`, `Ltau=0`, `LOBS_ST=LOBS_EN=0` and disable the generic global moves, MALA, HMC and Langevin. `Propose_S0=.true.` uses the bare gauge heat bath to propose local flips. With `.false.` ALF tests the joint Metropolis ratio. Use `Nwrap=10` for the standard ALF Green-function rebuild interval. This is the Z2 default when the setting is omitted or zero. A positive override remains available. Check `Precision Green Mean, Max` in `info` when changing the time step or system size. The two-field projector has a [separate QR setting](../Z2_NH/README.md#orbital-stabilization).
 - ALF measures at the midpoint on both passes. Ener, Kin and Trans are total energies, Density is per site. The info file reports effective local acceptance. Resume with confout_0 renamed to confin_0 and confout_z2.meta renamed to confin_z2.meta, preserving any .h5 extension and all MPI ranks.
+
+## Initial gauge histories
+
+Both `Z2` and `Z2_NH` use the same seeded start on fresh runs. Each field
+gets a fair, independent sign on slice 1, including the two directions of
+each non-Hermitian bond. On each later slice the sign changes with probability
+
+\[
+ p_{\mathrm{change}}=\frac{\tanh(h\Delta\tau)}{1+\tanh(h\Delta\tau)}
+                     =\frac{1-e^{-2h\Delta\tau}}{2}.
+\]
+
+This follows from normalizing the two open-time transfer weights cosh and
+sinh. There is no link between the last slice and the first. The gauge-only
+distribution supplies a starting point. The fermion weight still enters
+sampling, so discard warm-up and check mixing from independent seeds.
+
+ALF draws these signs after seeding the rank's RNG in `Fields_in`. Checkpoints
+restore the saved history and RNG directly, including those from previous
+versions. A fresh run with an old seed now follows a different trajectory.
+The paired Slater trial, the +X gauge boundaries and the Gauss sector are
+unchanged. The sign of a sampled Z field is distinct from its X boundary state.
+
+A spatially uniform positive field can make the projected orbital bases
+poorly conditioned on long projections, particularly on the square lattice.
+Randomization avoids imposing that symmetry at initialization. It cannot
+guarantee numerical stability or resolve freezing at small h.
 
 ## Midpoint observables
 

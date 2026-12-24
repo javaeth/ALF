@@ -16,7 +16,7 @@ CASES = [(lattice, .55) for lattice in ['Square', 'Triangular']]
 def run(args):
     directory, case, index, long = args
     lattice, h = case
-    dt,theta,wrap = (.0625,4.,4) if long else (.125,.5,2)
+    dt,theta = (.0625,4.) if long else (.125,.5)
     out = directory / f'{lattice}-{h}-{index}'
     out.mkdir()
     (out/'seeds').write_text(SEEDS[index]+'\n')
@@ -31,7 +31,7 @@ def run(args):
  N_SUN=2, Projector=.true., Symm=.false.
 /
 &VAR_QMC
- Nwrap={wrap}, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Propose_S0=.true., Ltau=0
+ Nwrap=10, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Propose_S0=.true., Ltau=0
 /
 &VAR_errors
  N_skip={WARM}, N_rebin={BLOCK}

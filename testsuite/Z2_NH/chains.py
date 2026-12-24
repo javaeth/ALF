@@ -30,10 +30,11 @@ def chain(task):
  Model='Z2_NH', Lattice_type='{geom}', L1=2, L2=2
 /
 &VAR_Z2_NH
+ OrbitalQRInterval=1,
  Ham_g={g}, Ham_h={h}, N_part={p}, Dtau={dt}, Theta={theta}, Projector=.true.
 /
 &VAR_QMC
- Nwrap=1, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0
+ NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0
 /
 &VAR_errors
  N_skip={WARM}, N_rebin={BLOCK}

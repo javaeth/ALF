@@ -91,6 +91,7 @@ contains
     Thtrot=nint(steps)
     call require(abs(real(Thtrot,rk)-steps)<=64*epsilon(steps)*max(1._rk,steps),'Theta/Dtau must be integral')
     Ltrot=2*Thtrot
+    if (get_Nwrap()==0) call set_Nwrap(10)
     call require(get_Nwrap()>0 .and. get_Ltau()==0,'Require positive Nwrap and Ltau=0')
     call require(get_NSweep()>0 .and. get_NBin()>0,'Require positive NSweep and NBin')
     call require(get_LOBS_ST()==0 .and. get_LOBS_EN()==0,'Use default LOBS_ST=LOBS_EN=0 for midpoint')
@@ -155,8 +156,9 @@ contains
       call require(expected==actual,'Incompatible checkpoint metadata')
     endif
     call write_metadata(expected)
-    allocate(Initial_field(size(bonds,2),Ltrot))
-    Initial_field=cmplx(1._rk,0._rk,kind=rk)
+    ! Leave Initial_field unallocated. ALF seeds its RNG inside Fields_in.
+    ! The open-time gauge transfer gives P(change) = tanh(x)/(1+tanh(x)).
+    nsigma%initial_ising_kink=kink/(1._rk+kink)
   end subroutine
 
   subroutine write_metadata(record)

@@ -44,6 +44,9 @@ def check(root,lattice,fields):
     full = simulate(root/'full',params)
     one = params.replace('NBin=2','NBin=1')
     first = simulate(root/'first',one)
+    assert 'Nwrap=10,' in one
+    assert simulate(root/'default',one.replace('Nwrap=10,','')) == first
+    assert 'Stabilization,Wrap : 10' in ' '.join((root/'default/info').read_text().split())
     unit = simulate(root/'unit', one.replace('Ham_h=', 'Ham_g=1.d0, Ham_h='))
     assert unit == first
     assert (root/'unit/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()

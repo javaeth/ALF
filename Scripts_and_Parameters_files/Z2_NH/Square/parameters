@@ -5,12 +5,12 @@
  Model='Z2_NH', Lattice_type='Square', L1=3, L2=3
 /
 &VAR_Z2_NH
- GaugeScreen=.true.,
+ OrbitalQRInterval=1, GaugeScreen=.true.,
  Ham_h=0.55d0, N_SUN=2, N_part=3,
  Dtau=0.125d0, Theta=0.25d0, Projector=.true., Symm=.false.
 /
 &VAR_QMC
- Nwrap=1, NSweep=3, NBin=2, Sequential=.true., Ltau=0,
+ NSweep=3, NBin=2, Sequential=.true., Ltau=0,
  LOBS_ST=0, LOBS_EN=0, Propose_S0=.false.,
  Global_moves=.false., Global_tau_moves=.false.
 /

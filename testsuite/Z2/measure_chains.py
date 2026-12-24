@@ -37,11 +37,12 @@ def run(task,dt=.25):
  Model='{model}', Lattice_type='{lattice}', L1=2, L2=2
 /
 &VAR_{model}
+ {'OrbitalQRInterval=1,' if model=='Z2_NH' else ''}
  Ham_h={h}, N_SUN=2, N_part=2,
  Dtau={dt}, Theta=0.25, Projector=.true., Symm=.false.
 /
 &VAR_QMC
- Nwrap=1, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0,
+ {'Nwrap=10,' if model=='Z2' else ''} NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0,
  Propose_S0=.{str(model=='Z2').lower()}., Global_moves=.false., Global_tau_moves=.false.
 /
 &VAR_errors

@@ -37,6 +37,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   !integer :: N_SUN = 2
   !logical :: Projector = .true.
   !logical :: Symm = .false.
+  integer :: OrbitalQRInterval = 1
   logical :: GaugeScreen = .true.
   integer :: N_part = -1   ! Explicit particles per spin
   real(kind=kind(0.d0)) :: Ham_g = 1.d0
@@ -94,7 +95,11 @@ contains
     Thtrot=nint(steps)
     call require(abs(real(Thtrot,rk)-steps)<=64*epsilon(steps)*max(1._rk,steps),'Theta/Dtau must be integral')
     Ltrot=2*Thtrot
-    call require(get_Nwrap()==1 .and. get_Ltau()==0,'Require Nwrap=1 and Ltau=0')
+    ! This implementation always orthogonalizes the occupied orbitals
+    ! after each slice. It never wraps a running Green function.
+    call require(OrbitalQRInterval==1,'Only OrbitalQRInterval=1 is implemented')
+    call require(get_Nwrap()==0.or.get_Nwrap()==1,'Remove Nwrap from VAR_QMC and use OrbitalQRInterval=1 in VAR_Z2_NH')
+    call require(get_Ltau()==0,'Require Ltau=0')
     call require(get_NSweep()>0 .and. get_NBin()>0,'Require positive NSweep and NBin')
     call require(get_LOBS_ST()==0 .and. get_LOBS_EN()==0,'Use default LOBS_ST=LOBS_EN=0 for midpoint')
     call require(get_sequential() .and. .not.get_Propose_S0(),'Require Sequential=T and Propose_S0=F')
@@ -127,6 +132,8 @@ contains
       open(newunit=unit_info,file='info',position='append',status='unknown')
       write(unit_info,*) 'Z2_NH dense projector ',trim(Lattice_type),L1,L2
       write(unit_info,*) 'Sites, bonds, fields (>,< per bond)',Ndim,size(bonds,2),dense_field_count()
+      write(unit_info,*) 'OrbitalQRInterval (slices)',OrbitalQRInterval
+      if (get_Nwrap()==1) write(unit_info,*) 'Legacy Nwrap ignored. Use OrbitalQRInterval=1 in VAR_Z2_NH.'
       write(unit_info,*) 'Local gauge screening enabled',GaugeScreen
       write(unit_info,*) 'g, h, Dtau, Theta',Ham_g,Ham_h,Dtau,Theta
       write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Thtrot,get_NSweep(),get_NBin()
@@ -142,6 +149,7 @@ contains
   subroutine Hamiltonian_set_nsigma(Initial_field)
     complex(rk), allocatable, intent(inout) :: Initial_field(:,:)
     integer :: unit, ios
+    real(rk) :: kink
     logical :: exists_txt, exists_h5
     character(160) :: expected, actual
     ! ALF's text configuration lacks dimensions. Validate before reading it.
@@ -157,8 +165,10 @@ contains
       call require(expected==actual,'Incompatible checkpoint metadata')
     endif
     call write_metadata(expected)
-    allocate(Initial_field(dense_field_count(),Ltrot))
-    Initial_field=cmplx(1._rk,0._rk,kind=rk)
+    ! Leave Initial_field unallocated. ALF seeds its RNG inside Fields_in.
+    ! The open-time gauge transfer gives P(change) = tanh(x)/(1+tanh(x)).
+    kink=tanh(Dtau*Ham_h)
+    nsigma%initial_ising_kink=kink/(1._rk+kink)
   end subroutine
 
   subroutine write_metadata(record)

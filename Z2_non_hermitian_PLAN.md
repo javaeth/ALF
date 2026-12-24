@@ -158,7 +158,7 @@ Compare to direct products on short histories at multiple cuts, including differ
 
 Add testable routines in `Prog/Z2_NH_sampling_mod.F90`. Store a history as integer `z(F,M)` with exact ±1 values. Provide log gauge weight, a proposal routine and a log Metropolis test. Use ALF `Random_Wrap` in production and injected draws in unit tests.
 
-- Start cold with all signs +1 across time, a symmetric constant K and positive trial overlap. On restart use the stored history and RNG. Reject malformed or zero-weight restart data with a clear error.
+- Start each gauge field with a fair random sign. For each later slice flip it with probability tanh(x)/(1+tanh(x)), x = h Dtau, using the seeded ALF RNG. On restart use the stored history and RNG. Reject malformed or zero-weight restart data with a clear error.
 - Require h>0. Visit each (field,time) once in sequence and independently propose a single sign flip with probability 1/2. With h=0 there is no way to change a time-independent configuration by local flips. At small positive h, test mixing separately.
 - For each attempt compute the temporal weight ratio b and squared fermion determinant ratio f. With `GaugeScreen` enabled, apply the gauge test first and use acceptance probability min(1,b) min(1,f). Otherwise use min(1,b f). Reject exactly zero new weight. Record attempts with `Control_upgrade`. Recompute the midpoint after the scan.
 
@@ -212,7 +212,7 @@ Implement these callbacks.
 - `dense_sweep` runs step 7, writes the accepted signs back to `nsigma%f`, and returns the complex ALF array `GR(:,:,1)` with zero imaginary part. Use the same state for measurement and `nsigma%out`. Keep the RNG sequence under ALF's seed and checkpoint handling.
 - `Alloc_obs` uses `Obser_Vec_make` on four length-one scalars named `Ener`, `Kin`, `Trans`, `Density`. `Obser` calls the tested midpoint routine, increments each counter and average-sign accumulator once, and adds each value with unit phase and weight. Use inherited `Init_obs` and `Pr_obs`. Confirm bin counts, normalizations and file names in both the raw output and analysis. Validate Gauss law with the explicit operator tests, never a hard-coded measured +1.
 
-Require `Model='Z2_NH'`, either lattice, finite couplings, h>0, positive finite Dtau and Theta, Θ/Dtau integral within floating-point tolerance and safe integer bounds. Use a missing-value sentinel for N_part and require explicit 0≤p≤N. Require Projector true, N_SUN=2, Symm false, NSweep and NBin positive, Nwrap=1 (QR every slice), Sequential true, Ltau=0 and default measurement ranges. Reject Propose_S0, generic global/τ moves, Langevin, HMC, all MALA modes, tempering and incompatible replica paths. Check enabled flags rather than inactive default counts. Use ALF's `Terminate_on_error` and name the rejected option. Exercise invalid settings and ensure other Hamiltonians retain their supported modes.
+Require `Model='Z2_NH'`, either lattice, finite couplings, h>0, positive finite Dtau and Theta, Θ/Dtau integral within floating-point tolerance and safe integer bounds. Use a missing-value sentinel for N_part and require explicit 0≤p≤N. Require Projector true, N_SUN=2, Symm false, NSweep and NBin positive, OrbitalQRInterval=1 in VAR_Z2_NH (QR every slice), Sequential true, Ltau=0 and default measurement ranges. Reject Propose_S0, generic global/τ moves, Langevin, HMC, all MALA modes, tempering and incompatible replica paths. Check enabled flags rather than inactive default counts. Use ALF's `Terminate_on_error` and name the rejected option. Exercise invalid settings and ensure other Hamiltonians retain their supported modes.
 
 ### 9. Ship runnable inputs and verify both periodic lattices
 
@@ -226,11 +226,11 @@ Create `Scripts_and_Parameters_files/Z2_NH/{Square,Triangular}/parameters`. Use 
  Model='Z2_NH', Lattice_type='Square', L1=3, L2=3
 /
 &VAR_Z2_NH
- Ham_g=0.8d0, Ham_h=0.55d0, N_SUN=2, N_part=3,
+ OrbitalQRInterval=1, Ham_h=0.55d0, N_SUN=2, N_part=3,
  Dtau=0.125d0, Theta=0.25d0, Projector=.true., Symm=.false.
 /
 &VAR_QMC
- Nwrap=1, NSweep=3, NBin=2, Sequential=.true., Ltau=0,
+ NSweep=3, NBin=2, Sequential=.true., Ltau=0,
  LOBS_ST=0, LOBS_EN=0, Propose_S0=.false.,
  Global_moves=.false., Global_tau_moves=.false.
 /

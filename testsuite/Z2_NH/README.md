@@ -25,7 +25,8 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 | L1, L2 | Both ≥2. Length-two directions retain parallel links, each with its own pair of fields. |
 | N_part | Required particle count per spin between zero and N. The first N_part sites are doubly occupied in both trial states, with each link spin in +X. This fixes every Gauss eigenvalue to +1. |
 | Dtau, Theta | Positive step and projection length per side. Theta/Dtau must be integral. The total evolution is 2 Theta, with one midpoint measurement per sweep. |
-| Projector, Symm, N_SUN, Nwrap, Ltau | Use T, F, 2, 1, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
+| OrbitalQRInterval | In `&VAR_Z2_NH`, use 1 (default and only supported value). |
+| Projector, Symm, N_SUN, Ltau | Use T, F, 2, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
 | Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
 | Spin, Pair, DensityDensity | Equal-time spin, on-site pair and full density correlations at every real-space displacement. |
 | Flux, Gauss, RelativeZ | Oriented elementary fluxes, local Gauss insertion and the mean product of the two bond fields. |
@@ -36,6 +37,32 @@ See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for
 Each sweep visits every directed field at each time slice in sequence. It proposes a single sign flip with probability 1/2 at each visit. Sampling requires **h > 0** because a single flip cannot connect the allowed static histories at h=0. At small positive h, track midpoint signs and compare independent starts to detect freezing. The exact fixed-history evaluator still accepts h=0.
 
 For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal that passes the gauge test evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices after the scan. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
+
+## Orbital stabilization
+
+In existing parameter files remove `Nwrap=1` from `&VAR_QMC` and put
+`OrbitalQRInterval=1` in `&VAR_Z2_NH`. An old `Nwrap=1` is accepted with a
+migration notice in `info`. The generic ALF value 0 denotes an omitted
+setting. Other `Nwrap` values fail with a migration message. The model
+records the orbital interval in `info` and in HDF5 parameter metadata.
+
+The standard Hermitian Z2 sampler propagates a Green function and uses
+`Nwrap` to determine when to reconstruct it. Here a single sign affects a
+generally dense slice exponential. For a local proposal the sampler compares
+the squared determinants of Lᵀ B′ R and Lᵀ B R, with L and R the occupied
+orbitals propagated from later and earlier slices. It orthogonalizes these
+bases by QR after each slice. The common triangular factors cancel in this
+ratio. Absolute log determinants retain their scales. The sampler constructs
+the midpoint Green function separately for measurements. No Green function
+is propagated through the local scan.
+
+See [initial gauge histories](../Z2/README.md#initial-gauge-histories) for
+seed handling and restarts. The [square](../../Scripts_and_Parameters_files/Z2_NH/Square/parameters)
+and [triangular](../../Scripts_and_Parameters_files/Z2_NH/Triangular/parameters)
+examples are installation checks. For half-filled size scans use square
+L = 8, 12, 16 (optionally 20) and triangular L = 6, 12, 18. Verify Θ per
+side separately for each field and size. Initializing successfully at
+Θ = 20, 30 or 40 does not establish convergence.
 
 ### Local acceptance
 
