@@ -1,0 +1,156 @@
+! Exhaustive one-bond Markov checks. This driver links the SERIAL ALF modules.
+! Intended for remote execution; no local test runs are required to author it.
+program test_balance
+  use Z2_NH_model_mod, only: make_trial
+  use Z2_NH_sampling_mod, only: evaluate_history,sweep
+  use Control, only: Control_init
+  implicit none
+  integer, parameter :: dp=kind(0.d0),maximum_states=16
+  real(dp), parameter :: coupling=0.8_dp,dt=0.25_dp,tolerance=2.e-12_dp
+  integer :: bonds(2,1),states(2,2,maximum_states),z(2,2),candidate(2,2)
+  integer :: mode,nstates,i,j,a,t,bits,mask,status,position,ndraws
+  real(dp) :: P(2,1),green(2,2),oldgreen(2,2),newgreen(2,2),h,logweight,newlog,oldlog
+  real(dp) :: logs(maximum_states),weights(maximum_states),kernel(maximum_states,maximum_states)
+  real(dp) :: composed(maximum_states,maximum_states),draws(8),acceptance
+  bonds(:,1)=[1,2]
+  call make_trial(P)
+  call Control_init(0)
+  do mode=1,2
+    h=0.55_dp; nstates=16
+    if (mode==2) then
+      h=0._dp; nstates=4
+    end if
+    do i=1,nstates
+      bits=i-1
+      do t=1,2
+        do a=1,2
+          j=a-1
+          if (h>0._dp) j=j+2*(t-1)
+          states(a,t,i)=merge(-1,1,btest(bits,j))
+        end do
+      end do
+      call evaluate_history(states(:,:,i),bonds,coupling,h,dt,P,logs(i),green,status)
+      call check(status==0,'every enumerated history has positive finite weight')
+    end do
+    weights(1:nstates)=exp(logs(1:nstates)-maxval(logs(1:nstates)))
+    weights(1:nstates)=weights(1:nstates)/sum(weights(1:nstates))
+    composed=0._dp
+    do i=1,nstates
+      composed(i,i)=1._dp
+    end do
+    if (h>0._dp) then
+      do t=1,2
+        do a=1,2
+          mask=ibset(0,a-1+2*(t-1))
+          call flip_kernel(mask)
+          call verify_kernel('local kernel')
+          call append_kernel()
+        end do
+      end do
+    end if
+    do a=1,2
+      mask=ibset(0,a-1)
+      if (h>0._dp) mask=ibset(mask,a+1)
+      call flip_kernel(mask)
+      call verify_kernel('whole-worldline kernel')
+      call append_kernel()
+    end do
+    call refresh_kernel()
+    call verify_kernel('independent refresh kernel')
+    call append_kernel()
+    call check(maxval(abs(matmul(weights(1:nstates),composed(1:nstates,1:nstates)) &
+                   -weights(1:nstates)))<tolerance,'full ordered sweep is stationary')
+    call check(minval(composed(1:nstates,1:nstates))>0._dp,'refresh connects every allowed pair')
+
+    ! Exercise the actual production sweep with exact injected draw sequences.
+    ! Cold -> one flip is downhill; first reject, then accept the same proposal.
+    z=1; candidate=z
+    candidate(1,1)=-1
+    if (h==0._dp) candidate(1,:)=-1
+    call evaluate_history(z,bonds,coupling,h,dt,P,oldlog,oldgreen,status)
+    call check(status==0,'cold starting state')
+    call evaluate_history(candidate,bonds,coupling,h,dt,P,newlog,newgreen,status)
+    call check(status==0,'candidate state')
+    call check(newlog<oldlog-1.e-8_dp,'injected proposal is downhill')
+    acceptance=exp(newlog-oldlog)
+    draws=0.75_dp; draws(1)=0.1_dp; draws(2)=0.5_dp*(1._dp+acceptance)
+    ndraws=8
+    if (h==0._dp) ndraws=4
+    position=0; logweight=oldlog; green=oldgreen
+    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw)
+    call check(status==0 .and. position==ndraws,'rejected sweep consumes expected draws')
+    call check(all(z==1),'rejection preserves history')
+    call check(abs(logweight-oldlog)<tolerance,'rejection preserves log weight')
+    call check(maxval(abs(green-oldgreen))<tolerance,'rejection preserves Green function')
+    draws(2)=0.5_dp*acceptance; position=0
+    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw)
+    call check(status==0 .and. position==ndraws,'accepted sweep consumes expected draws')
+    call check(all(z==candidate),'acceptance installs candidate history')
+    call check(abs(logweight-newlog)<tolerance,'acceptance installs matching weight')
+    call check(maxval(abs(green-newgreen))<tolerance,'acceptance installs matching Green function')
+    if (h==0._dp) call check(all(z(:,1)==z(:,2)),'zero-h sweep stays static')
+  end do
+contains
+  subroutine flip_kernel(flipmask)
+    integer, intent(in) :: flipmask
+    integer :: from,to
+    real(dp) :: accept
+    kernel=0._dp
+    do from=1,nstates
+      to=ieor(from-1,flipmask)+1
+      call check(to>=1 .and. to<=nstates,'proposal stays in allowed history space')
+      accept=exp(min(0._dp,logs(to)-logs(from)))
+      kernel(from,to)=kernel(from,to)+0.5_dp*accept
+      kernel(from,from)=kernel(from,from)+1._dp-0.5_dp*accept
+    end do
+  end subroutine flip_kernel
+
+  subroutine refresh_kernel()
+    integer :: from,to
+    real(dp) :: accept,proposal
+    kernel=0._dp; proposal=0.5_dp/real(nstates,dp)
+    do from=1,nstates
+      kernel(from,from)=0.5_dp
+      do to=1,nstates
+        accept=exp(min(0._dp,logs(to)-logs(from)))
+        kernel(from,to)=kernel(from,to)+proposal*accept
+        kernel(from,from)=kernel(from,from)+proposal*(1._dp-accept)
+      end do
+    end do
+  end subroutine refresh_kernel
+
+  subroutine verify_kernel(label)
+    character(*), intent(in) :: label
+    integer :: from,to
+    call check(minval(kernel(1:nstates,1:nstates))>=0._dp,label//' nonnegative transitions')
+    call check(maxval(abs(sum(kernel(1:nstates,1:nstates),dim=2)-1._dp))<tolerance, &
+               label//' row normalization including self transitions')
+    do from=1,nstates
+      do to=1,nstates
+        call check(abs(weights(from)*kernel(from,to)-weights(to)*kernel(to,from))<tolerance, &
+                   label//' detailed balance')
+      end do
+    end do
+  end subroutine verify_kernel
+
+  subroutine append_kernel()
+    composed(1:nstates,1:nstates)=matmul(composed(1:nstates,1:nstates),kernel(1:nstates,1:nstates))
+  end subroutine append_kernel
+
+  function injected_draw() result(value)
+    real(dp) :: value
+    position=position+1
+    call check(position<=ndraws,'injected draw sequence exhausted')
+    value=draws(position)
+    call check(value>0._dp .and. value<1._dp,'injected draws are in the open unit interval')
+  end function injected_draw
+
+  subroutine check(ok,message)
+    logical, intent(in) :: ok
+    character(*), intent(in) :: message
+    if (.not.ok) then
+      write(*,*) 'FAIL, mode ',mode,': ',message
+      error stop 1
+    end if
+  end subroutine check
+end program test_balance
