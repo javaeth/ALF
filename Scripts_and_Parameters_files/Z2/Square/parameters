@@ -1,0 +1,19 @@
+&VAR_ham_name
+ ham_name='Z2'
+/
+&VAR_lattice
+ Model='Z2', Lattice_type='Square', L1=3, L2=3
+/
+&VAR_Z2
+ Worldline=.true.,
+ Ham_g=0.8d0, Ham_h=0.55d0, N_SUN=2, N_part=3,
+ Dtau=0.125d0, Theta=0.25d0, Projector=.true., Symm=.false.
+/
+&VAR_QMC
+ Nwrap=2, NSweep=3, NBin=2, Sequential=.true., Ltau=0,
+ LOBS_ST=0, LOBS_EN=0, Propose_S0=.true.,
+ Global_moves=.false., Global_tau_moves=.false.
+/
+&VAR_errors
+ N_skip=0, N_rebin=1
+/
