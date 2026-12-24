@@ -110,6 +110,8 @@ program test_balance
   end do
   call check_cached_sweep(.false.)
   call check_cached_sweep(.true.)
+  call check_lines(2)
+  call check_lines(3)
 contains
   ! Independent full-history calculation of the factorized acceptance.
   real(dp) function screened_probability(old,new,logratio)
@@ -189,6 +191,71 @@ contains
     call check(all(initial==ref),'cached trajectory matches full rebuild')
     call evaluate_history(ref,edges,coupling,positive_h,dt,trial,lw2,refgr,rc)
     call check(rc==0.and.lw==lw2.and.all(gr==refgr),'identical midpoint after cached sweep')
+  end subroutine
+
+  subroutine check_lines(directions)
+    ! A 2x2 periodic torus has parallel links. Test both orientations,
+    ! noncommuting histories, multiple QR blocks and a partial last block.
+    use Z2_NH_worldline_mod, only: line_plan,prepare_lines,line_logdet
+    use Z2_NH_sampling_mod, only: gauge_log_weight
+    integer, intent(in) :: directions
+    integer, parameter :: nt=34
+    integer :: edges(2,4*directions),history(8*directions,nt),field,slice,rc,site,d,b,side
+    integer :: proposed(8*directions,nt),initial(8*directions,nt)
+    real(dp) :: trial(4,2),gr(4,4),refgr(4,4),lw,ref,lg,ld,oldrel,newrel,prob
+    real(dp), parameter :: step=0.125_dp
+    type(line_plan) :: plan
+    logical :: enabled
+    b=0
+    do site=1,4
+      do d=1,directions
+        b=b+1
+        edges(:,b)=[site,1+ieor(site-1,d)]
+      enddo
+    enddo
+    call make_trial(trial)
+    call prepare_lines(plan,edges,4,4._dp,step,enabled)
+    call check(.not.enabled,'large steps use dense fallback')
+    call prepare_lines(plan,edges,4,-coupling,step,enabled)
+    call check(enabled,'regular lattice enables sparse actions')
+    do slice=1,nt
+      do field=1,size(history,1)
+        history(field,slice)=merge(1,-1,mod(field*slice+3*field+slice**2,17)<8)
+      enddo
+    enddo
+    do field=1,size(history,1)
+      history(field,:)=-history(field,:)
+      call line_logdet(plan,history,trial,ld,rc)
+      call check(rc==0,'sparse line determinant')
+      call gauge_log_weight(history,positive_h,step,lg,rc)
+      call check(rc==0,'gauge part')
+      call evaluate_history(history,edges,-coupling,positive_h,step,trial,ref,gr,rc)
+      call check(rc==0.and.abs(lg+2*ld-ref)<2.e-11_dp,'sparse vs dense determinant')
+    enddo
+    ! At h=0 isolate a downhill line. The injected variate lies inside
+    ! the near-tie guard, so fallback must reuse it and then skip refresh.
+    initial=1
+    call evaluate_history(initial,edges,coupling,0._dp,step,trial,lw,gr,rc,oldrel)
+    call check(rc==0,'static initial overlap')
+    do field=1,size(history,1)
+      proposed=initial
+      proposed(field,:)=-1
+      call evaluate_history(proposed,edges,coupling,0._dp,step,trial,ref,refgr,rc,newrel)
+      call check(rc==0,'static proposed overlap')
+      if (newrel<oldrel-1.e-5_dp) exit
+    enddo
+    call check(field<=size(history,1),'downhill whole line found')
+    prob=exp(newrel-oldrel)
+    do side=-1,1,2
+      history=initial; position=0; ndraws=size(history,1)+2
+      draws=0.75_dp; draws(field)=0.1_dp
+      draws(field+1)=prob*exp(side*1.e-9_dp)
+      call sweep(history,edges,coupling,0._dp,step,trial,lw,gr,rc,injected_draw)
+      call check(rc==0.and.position==ndraws,'whole-line fallback draws')
+      call check(all(history==merge(proposed,initial,side<0)),'whole-line acceptance threshold')
+      call evaluate_history(history,edges,coupling,0._dp,step,trial,ref,refgr,rc)
+      call check(rc==0.and.lw==ref.and.all(gr==refgr),'dense midpoint after whole-line fallback')
+    enddo
   end subroutine
 
   subroutine flip_kernel(flipmask)
