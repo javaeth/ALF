@@ -226,7 +226,7 @@ contains
     call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,inserted,work,status,gauss_site=probe_site)
     call require(status==0,'Gauss insertion failed')
     gauss=exp(inserted-log_weight)
-    call record_z2_obs(Obs_scal,latt,cell%N_coord,displacement,z(:,Ntau:Ntau+1),Ham_h*Dtau, &
+    call record_z2_obs(Obs_scal,latt,cell%N_coord,bonds,displacement,z(:,Ntau:Ntau+1),Ham_h*Dtau, &
                        real(GR(:,:,1),rk),values,gauss,Phase,Mc_step_weight,status)
     call require(status==0,'Nonfinite midpoint measurement')
   end subroutine

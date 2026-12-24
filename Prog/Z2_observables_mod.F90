@@ -7,7 +7,7 @@ module Z2_observables_mod
   implicit none
   private
   integer, parameter :: dp=kind(0.d0)
-  public :: setup_z2_obs, record_z2_obs, z2_correlations, z2_flux
+  public :: setup_z2_obs, record_z2_obs, z2_correlations, z2_flux, z2_bond_products
 contains
   subroutine setup_z2_obs(obs,lat,l1,l2,ndir,bonds,directed,dr)
     type(Obser_Vec), allocatable, intent(out) :: obs(:)
@@ -15,13 +15,15 @@ contains
     integer, intent(in) :: l1,l2,ndir,bonds(:,:)
     logical, intent(in) :: directed
     integer, allocatable, intent(out) :: dr(:,:)
-    character(64), parameter :: names(10)=[character(64)::'Ener','Kin','Trans','Density', &
-                                         'Spin','Pair','Flux','Gauss','DensityDensity','RelativeZ']
+    character(64), parameter :: names(13)=[character(64)::'Ener','Kin','Trans','Density', &
+                                         'Spin','Pair','Flux','Gauss','DensityDensity','RelativeZ', &
+                                         'Bond','BondBond','FluxFlux']
     character(64), allocatable :: label(:)
     character(64) :: loops(4)
+    character(64), parameter :: directions(3)=[character(64)::'a1','a2','a2-a1']
     integer :: i,j,x,y,a,b,n
     n=lat%N
-    allocate(obs(merge(10,9,directed)),dr(n,n),label(n))
+    allocate(obs(merge(13,12,directed)),dr(n,n),label(n))
     do i=1,4
       call Obser_Vec_make(obs(i),1,names(i))
     enddo
@@ -44,6 +46,27 @@ contains
     call Obser_Vec_make(obs(8),1,names(8))
     call Obser_Vec_make(obs(9),n,names(9),description=label)
     if (directed) call Obser_Vec_make(obs(10),1,names(10))
+    i=size(obs)-2
+    call Obser_Vec_make(obs(i),ndir,names(11),description=directions(:ndir))
+    call setup_products(obs(i+1),names(12),directions(:ndir),n)
+    call setup_products(obs(i+2),names(13),loops(:2*(ndir-1)),n)
+  end subroutine
+
+  subroutine setup_products(obs,name,channels,n)
+    type(Obser_Vec), intent(out) :: obs
+    character(64), intent(in) :: name,channels(:)
+    integer, intent(in) :: n
+    character(64) :: blocks(size(channels)**2)
+    integer :: a,b,k
+    ! One label per displacement block keeps HDF5 attributes small.
+    do a=1,size(channels)
+      do b=1,size(channels)
+        k=(a-1)*size(channels)+b
+        write(blocks(k),'(I0,A,I0,5A)') (k-1)*n+1,'..',k*n,' ',trim(channels(a)), &
+            ' / ',trim(channels(b)),', dx+L1*dy'
+      enddo
+    enddo
+    call Obser_Vec_make(obs,n*size(blocks),name,description=blocks)
   end subroutine
 
   subroutine z2_correlations(G,dr,spin,pair,nn)
@@ -69,25 +92,65 @@ contains
     spin=spin/n; pair=pair/n; nn=nn/n
   end subroutine
 
-  subroutine z2_flux(lat,ndir,directed,links,x,flux,relative)
-    type(Lattice), intent(in) :: lat
-    integer, intent(in) :: ndir,links(:,:)
+  subroutine z2_bond_products(bonds,ndir,dr,directed,z,G,means,bb)
+    integer, intent(in) :: bonds(:,:),ndir,dr(:,:)
     logical, intent(in) :: directed
-    real(dp), intent(in) :: x
-    real(dp), intent(out) :: flux(:),relative
-    real(dp) :: z(size(links,1)),ex
-    integer :: i,a,b,c
-    ! Each elementary loop uses distinct links, even on a two-cell torus.
-    ! Insert Z at the cut between the two half transverse transfers.
-    ex=exp(-x)
-    z=(real(links(:,1),dp)+real(links(:,2),dp))*ex/(1._dp+ex*ex)
+    real(dp), intent(in) :: z(:),G(:,:)
+    real(dp), intent(out) :: means(:),bb(:)
+    integer :: a,b,u,v,i,j,k,l,f1,f2,mu,nu,r,n
+    real(dp) :: prod,zz,dil
+    n=size(G,1)
+    means=0; bb=0
+    do a=1,size(bonds,2)
+      mu=1+mod(a-1,ndir)
+      do u=1,2
+        i=bonds(u,a); j=bonds(3-u,a)
+        f1=merge(2*a-2+u,a,directed)
+        means(mu)=means(mu)-2*z(f1)*G(j,i)
+      enddo
+      do b=1,size(bonds,2)
+        nu=1+mod(b-1,ndir)
+        r=dr(bonds(1,b),bonds(1,a))+n*((mu-1)*ndir+nu-1)
+        prod=0
+        do u=1,2
+          i=bonds(u,a); j=bonds(3-u,a)
+          f1=merge(2*a-2+u,a,directed)
+          do v=1,2
+            k=bonds(v,b); l=bonds(3-v,b)
+            f2=merge(2*b-2+v,b,directed)
+            ! The same Pauli field cancels even across a temporal kink.
+            zz=merge(1._dp,z(f1)*z(f2),f1==f2)
+            ! Ordered spin sum for (c_i^dag c_j)(c_k^dag c_l):
+            ! 4 D_ij D_kl + 2 D_il G_jk, including all contacts.
+            dil=merge(1._dp,0._dp,i==l)-G(l,i)
+            prod=prod+zz*(4*G(j,i)*G(l,k)+2*dil*G(j,k))
+          enddo
+        enddo
+        bb(r)=bb(r)+prod
+      enddo
+    enddo
+    means=means/n; bb=bb/n
+  end subroutine
+
+  subroutine z2_flux(lat,ndir,directed,z,flux,relative,bonds,dr,ff)
+    type(Lattice), intent(in) :: lat
+    integer, intent(in) :: ndir,bonds(:,:),dr(:,:)
+    logical, intent(in) :: directed
+    real(dp), intent(in) :: z(:)
+    real(dp), intent(out) :: flux(:),relative,ff(:)
+    integer :: edge(6-ndir,size(flux),lat%N),origin(lat%N)
+    real(dp) :: local(size(flux),lat%N),prod
+    logical :: marked(size(z))
+    integer :: i,j,a,b,c,r,mu,nu,n,nf
+    n=lat%N; nf=size(flux)
     relative=0
-    if (directed) relative=dot_product(z(1::2),z(2::2))/(lat%N*ndir)
+    if (directed) relative=dot_product(z(1::2),z(2::2))/(n*ndir)
     flux=0
-    do i=1,lat%N
+    do i=1,n
       a=(i-1)*ndir
       b=(lat%nnlist(i,1,0)-1)*ndir
       c=(lat%nnlist(i,0,1)-1)*ndir
+      origin(i)=bonds(1,a+1)
       ! Positive indices traverse origin -> neighbor. The CCW rhombus
       ! splits along direction 3 from i+a1 to i+a2.
       if (ndir==2) then
@@ -96,45 +159,83 @@ contains
         call add_loop([a+1,b+3,-(a+2)],1)
         call add_loop([b+2,-(c+1),-(b+3)],3)
       endif
+      flux=flux+local(:,i)
     enddo
-    flux=flux/lat%N
+    flux=flux/n
+    marked=.false.; ff=0
+    do i=1,n
+      do mu=1,nf
+        marked(edge(:,mu,i))=.true.
+        do j=1,n
+          do nu=1,nf
+            r=dr(origin(j),origin(i))+n*((mu-1)*nf+nu-1)
+            prod=local(mu,i)*local(nu,j)
+            ! Cancel common Pauli factors before taking the conditional
+            ! expectation. Division by a single-link mean fails at kinks.
+            if (any(marked(edge(:,nu,j)))) then
+              prod=product(z(edge(:,nu,j)),mask=.not.marked(edge(:,nu,j)))
+              prod=prod*product(z(edge(:,mu,i)),mask=.not.shared(edge(:,mu,i),edge(:,nu,j)))
+            endif
+            ff(r)=ff(r)+prod
+          enddo
+        enddo
+        marked(edge(:,mu,i))=.false.
+      enddo
+    enddo
+    ff=ff/n
   contains
+    pure function shared(first,second) result(mask)
+      integer, intent(in) :: first(:),second(:)
+      logical :: mask(size(first))
+      integer :: e
+      do e=1,size(first)
+        mask(e)=any(second==first(e))
+      enddo
+    end function
+
     subroutine add_loop(edges,offset)
       integer, intent(in) :: edges(:),offset
-      real(dp) :: cw,ccw
       integer :: e,k
-      cw=1; ccw=1
       do e=1,size(edges)
         k=abs(edges(e))
         if (directed) then
           ! Odd field multiplies c_origin^dagger c_neighbor (reverse hop).
-          cw=cw*z(2*k-merge(1,0,edges(e)>0))
-          ccw=ccw*z(2*k-merge(0,1,edges(e)>0))
+          edge(e,offset,i)=2*k-merge(1,0,edges(e)>0)
+          edge(e,offset+1,i)=2*k-merge(0,1,edges(e)>0)
         else
-          cw=cw*z(k); ccw=cw
+          edge(e,offset:offset+1,i)=k
         endif
       enddo
-      flux(offset)=flux(offset)+cw
-      flux(offset+1)=flux(offset+1)+ccw
+      local(offset,i)=product(z(edge(:,offset,i)))
+      local(offset+1,i)=product(z(edge(:,offset+1,i)))
     end subroutine
   end subroutine
 
-  subroutine record_z2_obs(obs,lat,ndir,dr,links,x,G,energies,gauss,phase,weight,status)
+  subroutine record_z2_obs(obs,lat,ndir,bonds,dr,links,x,G,energies,gauss,phase,weight,status)
     type(Obser_Vec), intent(inout) :: obs(:)
     type(Lattice), intent(in) :: lat
-    integer, intent(in) :: ndir,dr(:,:),links(:,:)
+    integer, intent(in) :: ndir,bonds(:,:),dr(:,:),links(:,:)
     real(dp), intent(in) :: x,G(:,:),energies(4),gauss,weight
     complex(dp), intent(in) :: phase
     integer, intent(out) :: status
     real(dp) :: spin(lat%N),pair(lat%N),nn(lat%N),flux(2*(ndir-1)),relative
-    integer :: i
+    real(dp) :: z(size(links,1)),ex,means(ndir),bb(lat%N*ndir**2),ff(lat%N*(2*(ndir-1))**2)
+    integer :: i,last
+    logical :: directed
+    last=size(obs)
+    directed=size(links,1)==2*size(bonds,2)
+    ! Insert each distinct Z between the two half transverse transfers.
+    ex=exp(-x)
+    z=(real(links(:,1),dp)+real(links(:,2),dp))*ex/(1._dp+ex*ex)
     call z2_correlations(G,dr,spin,pair,nn)
-    call z2_flux(lat,ndir,size(obs)==10,links,x,flux,relative)
+    call z2_flux(lat,ndir,directed,z,flux,relative,bonds,dr,ff)
+    call z2_bond_products(bonds,ndir,dr,directed,z,G,means,bb)
     status=1
     if (.not.all(ieee_is_finite(energies)).or..not.ieee_is_finite(gauss)) return
     if (.not.all(ieee_is_finite(nn))) return
     if (.not.all(ieee_is_finite(spin)).or..not.all(ieee_is_finite(pair))) return
     if (.not.all(ieee_is_finite(flux)).or..not.ieee_is_finite(relative)) return
+    if (.not.all(ieee_is_finite(means)).or..not.all(ieee_is_finite(bb)).or..not.all(ieee_is_finite(ff))) return
     do i=1,size(obs)
       obs(i)%N=obs(i)%N+1
       obs(i)%Ave_sign=obs(i)%Ave_sign+real(phase,dp)*weight
@@ -147,7 +248,10 @@ contains
     obs(7)%Obs_vec=obs(7)%Obs_vec+phase*flux*weight
     obs(8)%Obs_vec(1)=obs(8)%Obs_vec(1)+phase*gauss*weight
     obs(9)%Obs_vec=obs(9)%Obs_vec+phase*nn*weight
-    if (size(obs)==10) obs(10)%Obs_vec(1)=obs(10)%Obs_vec(1)+phase*relative*weight
+    if (directed) obs(10)%Obs_vec(1)=obs(10)%Obs_vec(1)+phase*relative*weight
+    obs(last-2)%Obs_vec=obs(last-2)%Obs_vec+phase*means*weight
+    obs(last-1)%Obs_vec=obs(last-1)%Obs_vec+phase*bb*weight
+    obs(last)%Obs_vec=obs(last)%Obs_vec+phase*ff*weight
     status=0
   end subroutine
 end module

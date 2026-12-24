@@ -9,7 +9,8 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 FILES = ROOT / 'Scripts_and_Parameters_files'
 OUTPUTS = ['Ener_scal', 'Kin_scal', 'Density_scal', 'Trans_scal', 'confout_0', 'confout_z2.meta',
-           'Spin_scal','Pair_scal','DensityDensity_scal','Gauss_scal','Flux_scal']
+           'Spin_scal','Pair_scal','DensityDensity_scal','Gauss_scal','Flux_scal',
+           'Bond_scal','BondBond_scal','FluxFlux_scal']
 
 
 def replay(model, lattice, workers):
@@ -31,12 +32,28 @@ def replay(model, lattice, workers):
                 assert len(vals)==2*(int(count)-1) and abs(float(sign)-1)<1e-12
                 rows.append([float(v) for v in vals[::2]])
             values[name] = rows
-        for spin,pair,nn,gauss in zip(*(values[k+'_scal'] for k in ('Spin','Pair','DensityDensity','Gauss'))):
+        nd = 2 if lattice=='Square' else 3
+        nf = 2*(nd-1)
+        assert all(len(rows)==2 for rows in values.values())
+        for b in range(2):
+            spin,pair,nn,gauss = (values[k+'_scal'][b] for k in ('Spin','Pair','DensityDensity','Gauss'))
             assert len(spin)==len(pair)==len(nn)==9
             assert abs(sum(spin))<1e-10 and abs(sum(nn)-4)<1e-10
             assert abs(nn[0]-2/3-2*pair[0])<1e-10
             assert abs(spin[0]-(2/3-2*pair[0])/4)<1e-10
             assert abs(gauss[0]-1)<1e-10
+            bond,bb,ff = (values[k+'_scal'][b] for k in ('Bond','BondBond','FluxFlux'))
+            assert len(bond)==nd and len(bb)==9*nd**2 and len(ff)==9*nf**2
+            assert abs(9*sum(bond)-values['Kin_scal'][b][0])<1e-10
+            for a in range(nf):
+                assert abs(ff[9*(nf+1)*a]-1)<1e-12
+                for c in range(nf):
+                    for r in range(9):
+                        opposite = (-r)%3 + 3*(-(r//3)%3)
+                        v = ff[9*(a*nf+c)+r]
+                        assert abs(v-ff[9*(c*nf+a)+opposite])<1e-12
+                        if model=='Z2':
+                            assert abs(v-ff[9*((a^1)*nf+c)+r])<1e-12
         return {name: (run / name).read_bytes() for name in files}
 
 
