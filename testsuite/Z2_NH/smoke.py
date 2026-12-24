@@ -50,6 +50,13 @@ def simulate(run, params, restart=None, failure=None, corrupt=False):
 def smoke(root, lattice):
     params = (INPUTS/'Z2_NH'/lattice/'parameters').read_text()
     original = simulate(root/'full', params)
+    analyzer = ROOT/'Analysis/ana.out'
+    if analyzer.is_file():
+        subprocess.run([analyzer, *[f'{s}_scal' for s in NAMES]], cwd=root/'full',
+                       stdout=subprocess.PIPE, check=True, timeout=30)
+        for name, bins in zip(NAMES, original):
+            lines = (root/'full'/f'{name}_scalJ').read_text().splitlines()
+            assert abs(float(lines[2].split()[1])-sum(bins)/len(bins)) < 1e-10
     one = params.replace('NBin=2', 'NBin=1')
     first = simulate(root/'first', one)
     last = simulate(root/'last', one, root/'first')

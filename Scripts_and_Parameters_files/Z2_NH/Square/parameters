@@ -13,3 +13,6 @@
  LOBS_ST=0, LOBS_EN=0, Propose_S0=.false.,
  Global_moves=.false., Global_tau_moves=.false.
 /
+&VAR_errors
+ N_skip=0, N_rebin=1
+/

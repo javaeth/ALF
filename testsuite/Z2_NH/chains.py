@@ -36,6 +36,9 @@ def chain(task):
 &VAR_QMC
  Nwrap=1, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0
 /
+&VAR_errors
+ N_skip={WARM}, N_rebin={BLOCK}
+/
 """)
     with (run/'stdout').open('w') as log:
         subprocess.run([ROOT/'Prog/ALF.out'], cwd=run, stdout=log, stderr=subprocess.STDOUT, check=True)
