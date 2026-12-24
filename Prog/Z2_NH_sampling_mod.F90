@@ -1,7 +1,7 @@
 ! Dense open-time Z2 sampler. New reference implementation, GPL-3.0-or-later.
 module Z2_NH_sampling_mod
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_negative_inf
-  use Dense_projector_mod, only: slice_exp, project, thin_qr, slice_logdet
+  use Dense_projector_mod, only: projector_threads, slice_exp, project, thin_qr, slice_logdet
   use Z2_NH_model_mod, only: assemble_kinetic
   use Random_Wrap, only: ranf_wrap
   use Control, only: Control_upgrade
@@ -81,7 +81,7 @@ contains
     real(dp), allocatable, optional, intent(out) :: slices(:,:,:)
     real(dp), allocatable :: K(:,:),B(:,:,:)
     real(dp) :: loggauge,logdet,loglinks
-    integer :: n,nt,t
+    integer :: n,nt,t,err(size(z,2))
     G=0._dp; logW=ieee_value(0._dp,ieee_negative_inf); status=2
     n=size(P,1); nt=size(z,2)
     if (n<1 .or. size(P,2)>n) return
@@ -90,13 +90,21 @@ contains
     if (.not.all(ieee_is_finite(P))) return
     call gauge_log_weight(z,h,dt,loggauge,status,loglinks)
     if (status/=0) return
-    allocate(K(n,n),B(n,n,nt))
+    allocate(B(n,n,nt))
+    !$omp parallel private(K) num_threads(projector_threads(nt))
+    allocate(K(n,n))
+    !$omp do schedule(static)
     do t=1,nt
-      call assemble_kinetic(bonds,z(:,t),coupling,K,status)
-      if (status/=0) return
-      call slice_exp(K,dt,B(:,:,t),status)
-      if (status/=0) return
+      call assemble_kinetic(bonds,z(:,t),coupling,K,err(t))
+      if (err(t)==0) call slice_exp(K,dt,B(:,:,t),err(t))
     end do
+    !$omp end do
+    deallocate(K)
+    !$omp end parallel
+    do t=1,nt
+      status=err(t)
+      if (status/=0) return
+    enddo
     call project(B,P,nt/2,logdet,G,status)
     if (status/=0) return
     logW=loggauge+2._dp*logdet

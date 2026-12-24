@@ -1,7 +1,7 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
 ! Determinant of the same ordered two-site operators as ALF's Ising update.
 module Z2_bond_mod
-  use Dense_projector_mod, only: thin_qr,overlap_logdet,dense_nonfinite
+  use Dense_projector_mod, only: projector_threads, thin_qr,overlap_logdet,dense_nonfinite
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
@@ -22,13 +22,14 @@ contains
     integer, intent(out) :: status
     real(dp), allocatable :: orbitals(:,:),q(:,:,:),tmp(:)
     real(dp) :: c,s,w,scale(2)
-    integer :: m,n,np,side,k,t,b,i,j,first,last,stride
+    integer :: m,n,np,side,k,t,b,i,j,first,last,stride,err(2)
     n=size(P,1); np=size(P,2); m=size(z,2)/2
     ! On its endpoints the exchange matrix J obeys J**2=I, so
     ! exp(-step*z*J) = cosh(step)*I - z*sinh(step)*J exactly.
     c=cosh(step); s=-sinh(step)
     allocate(orbitals(np,n),tmp(np),q(n,np,2))
     scale=0._dp
+    !$omp parallel do num_threads(projector_threads(2)) private(orbitals,tmp,first,last,stride,k,t,b,i,j,w)
     do side=1,2
       orbitals=transpose(P)
       ! B_t = V_last ... V_first. The bra reverses both loops, although
@@ -48,11 +49,14 @@ contains
         ! Stabilize every slice independently of the local sweep's Nwrap.
         ! No columns are discarded. Keep every triangular determinant.
         q(:,:,side)=transpose(orbitals)
-        call thin_qr(q(:,:,side),scale(side),status)
-        if (status/=0) return
+        call thin_qr(q(:,:,side),scale(side),err(side))
+        if (err(side)/=0) exit
         if (k<m) orbitals=transpose(q(:,:,side))
       enddo
     enddo
+    !$omp end parallel do
+    status=maxval(err)
+    if (status/=0) return
     call overlap_logdet(q(:,:,2),q(:,:,1),value,status)
     if (status/=0) return
     value=value+sum(scale)

@@ -96,3 +96,7 @@ The following numbers are CPU seconds per sweep on Melmac with sequential MKL, g
 | Triangular 12×15 | 2 | 1.044 | 3.074 | 5.055 | 56.039 |
 
 All 12 pairs matched in all four scalar files and both output checkpoints byte for byte. All six Z2_NH cases also matched the earlier full-history reference. In separate validation runs all 40 Z2 chains reproduced the same files as before. The largest energy-component differences from independent finite-step results were 1.65 standard errors for Z2 and 1.48 for Z2_NH (rounded up). These checks give evidence for the implementation on the tested histories. Detailed balance follows from the symmetric proposal and full weight ratio above.
+
+## CPU workers for both projector models
+
+With an OpenMP build, set `OMP_NUM_THREADS` per MPI rank. Z2 uses up to two workers to propagate the ket and bra independently. Z2_NH additionally builds independent slice exponentials on up to one worker per slice. The two propagations reuse that team. Set `OMP_WAIT_POLICY=PASSIVE` so idle workers can sleep and use single-threaded BLAS (for example `MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`). Use `OMP_NUM_THREADS=1` for serial replay. The proposal order, random draws, accept/reject decisions and ordered products stay sequential within each chain and projector half. The Z2_threads test compares all scalar files and both checkpoints at one and three workers.

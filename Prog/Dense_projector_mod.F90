@@ -10,6 +10,7 @@ module Dense_projector_mod
   integer, parameter, public :: dense_bad_input=2, dense_nonfinite=3
   integer, parameter, public :: dense_no_convergence=4, dense_lapack_error=5
   integer, parameter, public :: dense_rank_loss=6, dense_unstable=7
+  public :: projector_threads
   public :: slice_exp, project, thin_qr, slice_logdet, overlap_logdet
   interface
     subroutine dgeqrf(m,n,a,lda,tau,work,lwork,info)
@@ -43,6 +44,14 @@ module Dense_projector_mod
     end subroutine dgetrs
   end interface
 contains
+  ! Respect the OpenMP budget per rank, including OMP_NUM_THREADS=1.
+  integer function projector_threads(tasks)
+    !$ use omp_lib, only: omp_get_max_threads
+    integer, intent(in) :: tasks
+    projector_threads=1
+    !$ projector_threads=min(tasks,omp_get_max_threads())
+  end function
+
   subroutine identity(a)
     real(dp), intent(out) :: a(:,:)
     integer :: i
@@ -256,7 +265,7 @@ contains
     real(dp), allocatable :: qr(:,:),ql(:,:),next(:,:),c(:,:),lu(:,:),y(:,:),residual(:,:)
     integer, allocatable :: pivot(:)
     real(dp) :: logr,logl,scale,resnorm
-    integer :: n,particles,nt,t,j,info
+    integer :: n,particles,nt,t,j,info,err(2)
     G=0.d0
     logabsdet=-huge(1.d0)
     status=dense_bad_input
@@ -271,22 +280,34 @@ contains
       status=dense_success
       return
     end if
-    allocate(qr(n,particles),ql(n,particles),next(n,particles))
+    allocate(qr(n,particles),ql(n,particles))
     qr=P; ql=P
     logr=0.d0; logl=0.d0
+    ! Use the same team size as slice construction to avoid respawning
+    ! workers at every proposal. Only the two active sections need scratch.
+    !$omp parallel sections num_threads(projector_threads(nt)) private(t,next)
+    !$omp section
+    allocate(next(n,particles))
     do t=1,m
       next=matmul(B(:,:,t),qr)
       qr=next
-      call thin_qr(qr,logr,status)
-      if (status/=dense_success) return
+      call thin_qr(qr,logr,err(1))
+      if (err(1)/=dense_success) exit
     end do
+    deallocate(next)
+    !$omp section
+    allocate(next(n,particles))
     ! Stored left columns: last physical slice first, each transposed.
     do t=nt,m+1,-1
       next=matmul(transpose(B(:,:,t)),ql)
       ql=next
-      call thin_qr(ql,logl,status)
-      if (status/=dense_success) return
+      call thin_qr(ql,logl,err(2))
+      if (err(2)/=dense_success) exit
     end do
+    deallocate(next)
+    !$omp end parallel sections
+    status=maxval(err)
+    if (status/=0) return
     allocate(c(particles,particles),lu(particles,particles),pivot(particles),y(particles,n))
     c=matmul(transpose(ql),qr)
     lu=c
