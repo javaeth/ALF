@@ -1,0 +1,193 @@
+! Dense open-time Z2 sampler. New reference implementation, GPL-3.0-or-later.
+module Z2_NH_sampling_mod
+  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_negative_inf
+  use Dense_projector_mod, only: slice_exp, project
+  use Z2_NH_model_mod, only: assemble_kinetic
+  use Random_Wrap, only: ranf_wrap
+  use Control, only: Control_upgrade
+  implicit none
+  private
+  integer, parameter :: dp=kind(0.d0)
+  public :: gauge_log_weight,evaluate_history,metropolis_accept,sweep
+  abstract interface
+    function uniform_draw() result(u)
+      import dp
+      real(dp) :: u
+    end function uniform_draw
+  end interface
+contains
+  ! Includes both normalized boundaries and every OPEN temporal link.
+  subroutine gauge_log_weight(z,h,dt,logweight,status)
+    integer, intent(in) :: z(:,:)
+    real(dp), intent(in) :: h,dt
+    real(dp), intent(out) :: logweight
+    integer, intent(out) :: status
+    integer :: nt,nf,t
+    real(dp) :: x,logcosh,logtanh,kinks
+    status=2; logweight=ieee_value(0._dp,ieee_negative_inf)
+    nt=size(z,2); nf=size(z,1)
+    if (nt<2 .or. mod(nt,2)/=0 .or. nf<1) return
+    if (any(z/=1 .and. z/=-1)) return
+    if (.not.ieee_is_finite(h) .or. .not.ieee_is_finite(dt)) return
+    if (h<0._dp .or. dt<=0._dp) return
+    x=h*dt
+    if (.not.ieee_is_finite(x)) return
+    kinks=0._dp
+    do t=1,nt-1
+      kinks=kinks+real(count(z(:,t)/=z(:,t+1)),dp)
+    end do
+    if (h==0._dp) then
+      if (kinks>0._dp) then
+        status=1
+        return
+      end if
+      logweight=-real(nf,dp)*log(2._dp)
+    else
+      ! Avoid cancellation in log(cosh x) at small x, overflow at large x.
+      if (x<1._dp) then
+        logcosh=log(1._dp+2._dp*sinh(0.5_dp*x)**2)
+      else
+        logcosh=x+log(1._dp+exp(-2._dp*x))-log(2._dp)
+      end if
+      if (x<sqrt(epsilon(x))) then
+        ! log(h)+log(dt) remains defined even if their product underflows.
+        logtanh=log(h)+log(dt)
+      else
+        logtanh=log(tanh(x))
+      end if
+      logweight=real(nf,dp)*(x-log(2._dp))+real(nf,dp)*real(nt-1,dp)*logcosh+kinks*logtanh
+    end if
+    if (.not.ieee_is_finite(logweight)) return
+    status=0
+  end subroutine gauge_log_weight
+
+  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status)
+    integer, intent(in) :: z(:,:),bonds(:,:)
+    real(dp), intent(in) :: coupling,h,dt,P(:,:)
+    real(dp), intent(out) :: logW,G(:,:)
+    integer, intent(out) :: status
+    real(dp), allocatable :: K(:,:),B(:,:,:)
+    real(dp) :: loggauge,logdet
+    integer :: n,nt,t
+    G=0._dp; logW=ieee_value(0._dp,ieee_negative_inf); status=2
+    n=size(P,1); nt=size(z,2)
+    if (n<1 .or. size(P,2)>n) return
+    if (size(G,1)/=n .or. size(G,2)/=n) return
+    if (size(bonds,1)/=2 .or. size(z,1)/=2*size(bonds,2)) return
+    if (.not.all(ieee_is_finite(P))) return
+    call gauge_log_weight(z,h,dt,loggauge,status)
+    if (status/=0) return
+    allocate(K(n,n),B(n,n,nt))
+    do t=1,nt
+      call assemble_kinetic(bonds,z(:,t),coupling,K,status)
+      if (status/=0) return
+      call slice_exp(K,dt,B(:,:,t),status)
+      if (status/=0) return
+    end do
+    call project(B,P,nt/2,logdet,G,status)
+    if (status/=0) return
+    logW=loggauge+2._dp*logdet
+    if (.not.ieee_is_finite(logW) .or. .not.all(ieee_is_finite(G))) then
+      status=2
+      return
+    end if
+  end subroutine evaluate_history
+
+  pure logical function metropolis_accept(logold,lognew,u) result(accept)
+    real(dp), intent(in) :: logold,lognew,u
+    accept=.false.
+    if (.not.ieee_is_finite(logold) .or. .not.ieee_is_finite(lognew)) return
+    if (.not.(u>0._dp .and. u<1._dp)) return
+    accept=log(u)<min(0._dp,lognew-logold)
+  end function metropolis_accept
+
+  ! Optional injected open-unit draws make proposal sequences reproducible in tests.
+  ! All sampler state is explicit; production RNG and counters remain owned by ALF.
+  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform)
+    integer, intent(inout) :: z(:,:)
+    integer, intent(in) :: bonds(:,:)
+    real(dp), intent(in) :: coupling,h,dt,P(:,:)
+    real(dp), intent(inout) :: logW,G(:,:)
+    integer, intent(out) :: status
+    procedure(uniform_draw), optional :: uniform
+    integer, allocatable :: candidate(:,:)
+    real(dp), allocatable :: candidateG(:,:)
+    integer :: a,t
+    real(dp) :: u,newlog
+    logical :: accepted
+    ! Recompute old state; reject malformed/zero-weight restarts before any move.
+    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status)
+    if (status/=0) return
+    allocate(candidate(size(z,1),size(z,2)),candidateG(size(G,1),size(G,2)))
+    if (h>0._dp) then
+      do t=1,size(z,2)
+        do a=1,size(z,1)
+          call draw(u)
+          if (status/=0) return
+          if (u>=0.5_dp) cycle
+          candidate=z; candidate(a,t)=-candidate(a,t)
+          call attempt()
+          if (status/=0) return
+        end do
+      end do
+    end if
+    do a=1,size(z,1)
+      call draw(u)
+      if (status/=0) return
+      if (u>=0.5_dp) cycle
+      candidate=z; candidate(a,:)=-candidate(a,:)
+      call attempt()
+      if (status/=0) return
+    end do
+    ! Independent refresh is symmetric and connects around determinant-zero sets.
+    call draw(u)
+    if (status/=0 .or. u>=0.5_dp) return
+    do a=1,size(z,1)
+      if (h==0._dp) then
+        call draw(u)
+        if (status/=0) return
+        candidate(a,:)=merge(1,-1,u<0.5_dp)
+      else
+        do t=1,size(z,2)
+          call draw(u)
+          if (status/=0) return
+          candidate(a,t)=merge(1,-1,u<0.5_dp)
+        end do
+      end if
+    end do
+    call attempt()
+  contains
+    subroutine draw(value)
+      real(dp), intent(out) :: value
+      if (present(uniform)) then
+        value=uniform()
+        if (.not.ieee_is_finite(value) .or. value<=0._dp .or. value>=1._dp) status=2
+      else
+        ! RANDOM_NUMBER can return zero. Redraw it instead of taking log(0).
+        do
+          value=ranf_wrap(0)
+          if (value>0._dp .and. value<1._dp) exit
+        end do
+      end if
+    end subroutine draw
+
+    subroutine attempt()
+      integer :: candidate_status
+      call evaluate_history(candidate,bonds,coupling,h,dt,P,newlog,candidateG,candidate_status)
+      if (candidate_status/=0 .and. candidate_status/=1) then
+        status=candidate_status
+        return
+      end if
+      accepted=.false.
+      if (candidate_status==0) then
+        call draw(u)
+        if (status/=0) return
+        accepted=metropolis_accept(logW,newlog,u)
+      end if
+      call Control_upgrade(accepted)
+      if (accepted) then
+        z=candidate; logW=newlog; G=candidateG
+      end if
+    end subroutine attempt
+  end subroutine sweep
+end module Z2_NH_sampling_mod
