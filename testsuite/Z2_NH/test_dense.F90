@@ -66,9 +66,39 @@ program test_dense
   k(1,1)=ieee_value(0.d0,ieee_quiet_nan)
   call slice_exp(k,1.d0,b,status)
   call check(status==dense_bad_input,'reject NaN input')
+  call sparse_checks()
   call projector_checks()
   print *, 'dense projector checks passed'
 contains
+  subroutine sparse_checks()
+    ! Asymmetric periodic signs, both lattice degrees and dense fallback.
+    integer, parameter :: n=16
+    integer :: degree,j,r,order,code
+    real(dp) :: generator(n,n),result(n,n),reference(n,n),power(n,n)
+    do degree=4,7
+      generator=0.d0
+      do j=1,n
+        do r=1,degree
+          generator(1+mod(j-1+r,n),j)=merge(0.8d0,-0.8d0,mod(j+2*r,3)==0)
+        enddo
+      enddo
+      generator(:,1)=0.d0
+      generator(3,2)=1.d-15
+      reference=0.d0
+      do j=1,n
+        reference(j,j)=1.d0
+      enddo
+      power=reference
+      do order=1,36
+        power=matmul(power,-0.25d0*generator)/real(order,dp)
+        reference=reference+power
+      enddo
+      call slice_exp(generator,0.25d0,result,code)
+      call check(code==0,'sparse slice status')
+      call close(result,reference,2.d-14,'sparse or fallback vs direct dense Taylor sum')
+    enddo
+  end subroutine
+
   subroutine projector_checks()
     real(dp) :: slices(3,3,4),trial(3,2),green(3,3),density(3,3),logdet
     real(dp) :: left(3,2),right(3,2),overlap(2,2),inverse(2,2),want(3,3),det

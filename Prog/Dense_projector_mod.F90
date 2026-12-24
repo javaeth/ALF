@@ -58,8 +58,10 @@ contains
     integer, intent(out) :: status
     real(dp), allocatable :: a(:,:), term(:,:), total(:,:), next(:,:)
     real(dp) :: anorm, tnorm, snorm
-    integer :: n, scaling, iteration, j
-    logical :: converged
+    integer, parameter :: max_neighbors=6
+    integer :: n, scaling, iteration, j, i, r, krow
+    integer, allocatable :: rows(:,:), degree(:)
+    logical :: converged, sparse
     status=dense_bad_input
     B=0.d0
     n=size(K,1)
@@ -84,11 +86,41 @@ contains
       anorm=2.d0*anorm
       scaling=scaling-1
     end do
+    ! Compress the scaled generator once. Parallel links have already
+    ! been summed in K. Skip only exact zeros, in ascending row order.
+    ! More general generators still use the dense multiplication below.
+    sparse=.true.
+    allocate(rows(max_neighbors,n),degree(n))
+    degree=0
+    columns: do j=1,n
+      do i=1,n
+        if (a(i,j)==0.d0) cycle
+        if (degree(j)==max_neighbors) then
+          sparse=.false.
+          exit columns
+        endif
+        degree(j)=degree(j)+1
+        rows(degree(j),j)=i
+      enddo
+    enddo columns
     call identity(term)
     total=term
     converged=.false.
     do iteration=1,64
-      next=matmul(term,a)/real(iteration,dp)
+      if (sparse) then
+        ! Dense term times sparse generator. Each nonzero contributes
+        ! one contiguous scaled column, O(N * nnz) per Taylor order.
+        do j=1,n
+          next(:,j)=0.d0
+          do r=1,degree(j)
+            krow=rows(r,j)
+            next(:,j)=next(:,j)+a(krow,j)*term(:,krow)
+          enddo
+        enddo
+        next=next/real(iteration,dp)
+      else
+        next=matmul(term,a)/real(iteration,dp)
+      endif
       term=next
       total=total+term
       if (.not.all(ieee_is_finite(total)) .or. .not.all(ieee_is_finite(term))) return
