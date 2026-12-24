@@ -44,6 +44,9 @@ groups in `data.h5`. The existing `Density_scal` is still the mean filling.
 | `Flux_scal` | Mean product of Z along elementary loops. Square components are clockwise and counterclockwise. Triangular components give that pair for up triangles, then down triangles. For Z2 both orientations coincide. |
 | `Gauss_scal` | Local Gauss operator, cycling through one site per measurement without random draws. |
 | `RelativeZ_scal` | Z2_NH only. Mean product of the two opposite hopping signs on each bond. Z2 has only one field. |
+| `Bond_scal` | Translation-averaged hopping operator for each bond direction, with unit coefficient. |
+| `BondBond_scal` | Full ordered equal-time bond products for all direction pairs and cell displacements. |
+| `FluxFlux_scal` | Full equal-time plaquette products for all loop pairs and cell displacements. |
 
 For the first three rows, average over translations at fixed displacement
 rᵢ − rⱼ = dx a₁ + dy a₂. Wrap dx and dy into [0,L1) and [0,L2).
@@ -62,6 +65,43 @@ divide the resulting squared determinant by the original squared determinant.
 The paired trial fixes Gᵢ = +1 and each transfer preserves it. This estimator
 checks consistency in that sector. It cannot establish which sector an
 unconstrained calculation would favor.
+
+### Bond and plaquette products
+
+For the bond from site i to its positive neighbor j in direction μ, use
+
+\[
+B_{i,\mu}=\sum_\sigma (Z^>_{ij}c^\dagger_{i\sigma}c_{j\sigma}
+                     +Z^<_{ij}c^\dagger_{j\sigma}c_{i\sigma}).
+\]
+
+In Z2 both terms use the same field. The directional means obey
+`Kin = Ham_g * N * sum(Bond)`. For either O = B or O = W, each block stores
+
+\[
+C_{ab}(r)=\frac1N\sum_i\langle O_{i,a} O_{i+r,b}\rangle.
+\]
+
+The displacement runs from the **first** cell to the **second**. The first
+operator is on the left. Overlapping bonds can fail to commute, so both orders
+are retained. For the spin-summed hops (i,j) and (k,l), the ordered contraction
+is 4 Dᵢⱼ Dₖₗ + 2 Dᵢₗ Gⱼₖ. In both products, cancel repeated Pauli factors by
+field identity before applying the midpoint insertion. Parallel bonds at length
+two remain distinct. Every identical-loop component at zero displacement is 1.
+
+| Output | Channels in order for square | Channels in order for triangular |
+|---|---|---|
+| Bond | a₁, a₂ | a₁, a₂, a₂−a₁ |
+| Flux | CW, CCW | up CW, up CCW, down CW, down CCW |
+
+Both triangle types use the same rhombus origin i. The up triangle contains
+i, i+a₁ and i+a₂. The down triangle uses i+a₁+a₂ in place of i.
+For K channels, the zero-based index is
+`((a*K + b)*L2 + dy)*L1 + dx`. The info file lists one-based ranges for
+each block. A flat real bin of either product reshapes in NumPy as
+`values.reshape(K, K, L2, L1)`. For connected correlations subtract the product
+of the two corresponding ensemble means from `Bond_scal` or `Flux_scal` in
+postprocessing, resampling all three quantities together for errors.
 
 ## Transfer and updates
 
@@ -85,6 +125,7 @@ ctest --test-dir "$build" --output-on-failure
 python3 testsuite/Z2/check_chains.py short-results
 python3 testsuite/Z2/check_chains.py long-results --long
 python3 testsuite/Z2/measure_chains.py midpoint-results
+python3 testsuite/Z2/products_ed.py products-ed-results
 ```
 
 The [midpoint comparison](measure_chains.py) runs eight independent seeds per
@@ -98,11 +139,20 @@ three-state representation on these 2×2 clusters.
 
 On Melmac with unit hopping at half filling, both models and both lattices
 were checked at h=0 and 0.55 with Theta=Dtau=0.25 and worldlines enabled.
-Each chain discarded 20 bins and retained 200 bins of 20 sweeps. All 132
-components agreed with the finite-step reference within 2.97 standard errors
-using blocks of ten bins. The largest density discrepancy was 2.19 standard
-errors. The [unit test](test_measure.F90) also checks a trial outside the
+Each chain discarded 20 bins and retained 200 bins of 20 sweeps. Across 680
+comparisons, the maximum discrepancies using blocks of ten bins were 3.59
+standard errors for the 208 bond products and 2.40 for the 320 flux products.
+The largest bond discrepancy fell to 0.44 standard errors in a separate
+32-seed check at h=0 on the triangular Z2_NH cluster.
+The [unit test](test_measure.F90) also checks a trial outside the
 physical sector with Gauss expectation 1/4. These are finite-projection tests.
+
+The [product ED check](products_ed.py) diagonalizes the 1,152-state physical
+X-basis square Z2 Hamiltonian at h=0.55 and Theta=0.25. It reports the
+continuous-time projection, the ordered transfer at Dtau=1/32 and the sampled
+values in `ed.csv`. The largest discrepancy from the matched transfer was
+0.84 blocked standard errors. Halving Dtau reduced the maximum difference
+from the continuous-time projection for both products.
 
 [Exact diagonalization](exact.py) uses the physical X basis on periodic 2×2 clusters at half filling. In this basis a hop exchanges a fermion and reverses the link X bit. The code includes fermionic permutation signs. It computes the lowest energy, the exact finite-Theta projection, and the corresponding ordered many-body transfer at Dtau and Dtau/2. The last two calculations distinguish projection and time-step errors. Compare QMC to the ordered transfer at the same Dtau.
 

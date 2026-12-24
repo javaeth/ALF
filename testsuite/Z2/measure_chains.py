@@ -1,4 +1,4 @@
-"""Small fixed-seed production replays for the six midpoint measurements."""
+"""Small fixed-seed production replays for the Z2 midpoint measurements."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import csv
@@ -25,7 +25,7 @@ def samples(path):
     return np.array(values)
 
 
-def run(task):
+def run(task,dt=.25):
     directory,model,lattice,h,index = task
     out = directory/f'{model}-{lattice}-{h}-{index}'
     out.mkdir()
@@ -38,7 +38,7 @@ def run(task):
 /
 &VAR_{model}
  Worldline=.true., Ham_h={h}, N_SUN=2, N_part=2,
- Dtau=0.25, Theta=0.25, Projector=.true., Symm=.false.
+ Dtau={dt}, Theta=0.25, Projector=.true., Symm=.false.
 /
 &VAR_QMC
  Nwrap=1, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0,

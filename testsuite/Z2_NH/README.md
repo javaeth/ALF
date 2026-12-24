@@ -30,8 +30,9 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 | Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
 | Spin, Pair, DensityDensity | Equal-time spin, on-site pair and full density correlations at every real-space displacement. |
 | Flux, Gauss, RelativeZ | Oriented elementary fluxes, local Gauss insertion and the mean product of the two bond fields. |
+| Bond, BondBond, FluxFlux | Directional hopping means and full equal-time real-space correlations of ordered bonds and oriented loops. See [component order and normalization](../Z2/README.md#bond-and-plaquette-products). |
 
-See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for definitions, component order and exact finite-step checks. For text output, run `"$ALF_DIR/Analysis/ana.out" Spin_scal Pair_scal DensityDensity_scal Flux_scal Gauss_scal RelativeZ_scal` in the output directory.
+See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for definitions, component order and exact finite-step checks. For text output, run `"$ALF_DIR/Analysis/ana.out" Spin_scal Pair_scal DensityDensity_scal Flux_scal Gauss_scal RelativeZ_scal Bond_scal BondBond_scal FluxFlux_scal` in the output directory.
 
 With `Worldline=.true.` the model runs its own nonlocal proposals even with Global_moves and Global_tau_moves disabled. After the sequential scan, each directed field has a 50% chance of a proposed sign flip across all slices. Its opposite direction stays fixed. Once per sweep there is also a 50% chance of proposing a completely random history (constant in time at h=0). Each proposal undergoes a separate Metropolis test.
 

@@ -6,7 +6,7 @@ from scipy.sparse.linalg import eigsh, expm_multiply
 
 
 @lru_cache(None)
-def basis(lattice):
+def basis(lattice,with_states=False):
     # Cell ordering is x+2*y. On a two-cell torus the reverse parallel link
     # remains a separate spin. X=-1 is represented by a set bit.
     assert lattice in ('Square', 'Triangular')
@@ -47,7 +47,8 @@ def basis(lattice):
             factors.append(tuple(map(np.array,(src,dst,sign))))
             kinetic += sparse.csr_matrix((sign,(dst,src)),shape=(n,n))
     assert (kinetic-kinetic.T).nnz==0
-    return trial,transverse,kinetic,factors
+    result = trial,transverse,kinetic,factors
+    return (*result,states) if with_states else result
 
 
 @lru_cache(None)
