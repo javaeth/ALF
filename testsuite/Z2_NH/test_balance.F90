@@ -140,7 +140,7 @@ contains
     call check(naccept>0.and.naccept<24,'both outcomes exercised')
     ! Sequential mode must consume no worldline or refresh draws.
     position=0
-    call sweep(initial,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,injected_draw,worldline=.false.)
+    call sweep(initial,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,injected_draw,worldline=.false.,gauge_screen=.false.)
     call check(rc==0.and.position==ndraws,'cached draw order')
     call check(all(initial==ref),'cached trajectory matches full rebuild')
     call evaluate_history(ref,edges,coupling,0.55_dp,dt,trial,lw2,refgr,rc)

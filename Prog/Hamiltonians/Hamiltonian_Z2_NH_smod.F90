@@ -37,6 +37,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   !logical :: Projector = .true.
   !logical :: Symm = .false.
   logical :: Worldline = .true.
+  logical :: GaugeScreen = .true.
   integer :: N_part = -1   ! Explicit particles per spin
   real(kind=kind(0.d0)) :: Ham_g = 1.d0
   real(kind=kind(0.d0)) :: Ham_h = 1.d0
@@ -126,6 +127,7 @@ contains
       write(unit_info,*) 'Z2_NH dense projector ',trim(Lattice_type),L1,L2
       write(unit_info,*) 'Sites, bonds, fields (>,< per bond)',Ndim,size(bonds,2),dense_field_count()
       write(unit_info,*) 'Worldline and refresh enabled',Worldline
+      write(unit_info,*) 'Local gauge screening enabled',GaugeScreen
       write(unit_info,*) 'g, h, Dtau, Theta',Ham_g,Ham_h,Dtau,Theta
       write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Thtrot,get_NSweep(),get_NBin()
       write(unit_info,*) 'Gauss +1, gauge |+x>, paired first N_part sites',N_part
@@ -187,7 +189,7 @@ contains
   subroutine dense_sweep(GR)
     complex(rk), intent(out) :: GR(:,:,:)
     integer :: status
-    call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,worldline=Worldline)
+    call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,worldline=Worldline,gauge_screen=GaugeScreen)
     call require(status==0,'Numerical failure in projector sweep')
     nsigma%f=cmplx(z,0,kind=rk)
     GR(:,:,1)=cmplx(green,0._rk,kind=rk)

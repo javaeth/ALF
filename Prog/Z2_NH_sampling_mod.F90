@@ -16,6 +16,18 @@ module Z2_NH_sampling_mod
     end function uniform_draw
   end interface
 contains
+  ! Requires positive h and dt. Their product can underflow.
+  pure real(dp) function log_kink(h,dt) result(value)
+    real(dp), intent(in) :: h,dt
+    real(dp) :: x
+    x=h*dt
+    if (x<sqrt(epsilon(x))) then
+      value=log(h)+log(dt)
+    else
+      value=log(tanh(x))
+    endif
+  end function log_kink
+
   ! Includes both normalized boundaries and every OPEN temporal link.
   subroutine gauge_log_weight(z,h,dt,logweight,status,relative)
     integer, intent(in) :: z(:,:)
@@ -51,12 +63,7 @@ contains
       else
         logcosh=x+log(1._dp+exp(-2._dp*x))-log(2._dp)
       end if
-      if (x<sqrt(epsilon(x))) then
-        ! log(h)+log(dt) remains defined even if their product underflows.
-        logtanh=log(h)+log(dt)
-      else
-        logtanh=log(tanh(x))
-      end if
+      logtanh=log_kink(h,dt)
       if (present(relative)) relative=kinks*logtanh
       logweight=real(nf,dp)*(x-log(2._dp))+real(nf,dp)*real(nt-1,dp)*logcosh+kinks*logtanh
     end if
@@ -111,25 +118,29 @@ contains
 
   ! Optional injected open-unit draws make proposal sequences reproducible in tests.
   ! All sampler state is explicit; production RNG and counters remain owned by ALF.
-  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,worldline)
+  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,worldline,gauge_screen)
     integer, intent(inout) :: z(:,:)
     integer, intent(in) :: bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
     real(dp), intent(inout) :: logW,G(:,:)
     integer, intent(out) :: status
     procedure(uniform_draw), optional :: uniform
-    logical, optional, intent(in) :: worldline
+    logical, optional, intent(in) :: worldline,gauge_screen
     integer, allocatable :: candidate(:,:)
     real(dp), allocatable :: candidateG(:,:),slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:)
-    integer :: a,t,nt,n,particles,code
+    integer :: a,t,nt,n,particles,code,delta_kinks
     real(dp) :: u,newlog,old_relative,new_relative
     real(dp) :: scale,current,trial,loggauge,links
-    logical :: accepted
+    real(dp) :: logtanh,gate,logu
+    logical :: accepted,screen
+    screen=.true.
+    if (present(gauge_screen)) screen=gauge_screen
     ! Recompute old state; reject malformed/zero-weight restarts before any move.
     call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative,slices)
     if (status/=0) return
     allocate(candidate(size(z,1),size(z,2)),candidateG(size(G,1),size(G,2)))
     if (h>0._dp) then
+      if (screen) logtanh=log_kink(h,dt)
       ! Sweep-local cache. The suffix contains only unvisited slices. The
       ! rolling prefix is advanced exactly once with the final accepted B_t.
       n=size(P,1); particles=size(P,2); nt=size(z,2)
@@ -145,16 +156,37 @@ contains
       enddo
       scale=0._dp
       do t=1,nt
-        call gauge_log_weight(z,h,dt,loggauge,status,links)
-        if (status/=0) return
         call slice_logdet(left(:,:,t),slices(:,:,t),right,current,status)
         if (status/=0) return
-        current=links+2._dp*current
+        current=2._dp*current
+        if (.not.screen) then
+          call gauge_log_weight(z,h,dt,loggauge,status,links)
+          if (status/=0) return
+          current=links+current
+        endif
         do a=1,size(z,1)
           call draw(u)
           if (status/=0) return
           if (u>=0.5_dp) cycle
-          candidate=z; candidate(a,t)=-candidate(a,t)
+          if (screen) then
+            ! Each adjacent open-time link gains a kink for equal signs,
+            ! loses one for opposite signs. Use the already updated prefix.
+            delta_kinks=0
+            if (t>1) delta_kinks=delta_kinks+z(a,t)*z(a,t-1)
+            if (t<nt) delta_kinks=delta_kinks+z(a,t)*z(a,t+1)
+            gate=min(0._dp,delta_kinks*logtanh)
+            call draw(u)
+            if (status/=0) return
+            logu=log(u)
+            if (logu>=gate) then
+              call Control_upgrade(.false.)
+              cycle
+            endif
+            candidate(:,t)=z(:,t)
+          else
+            candidate=z
+          endif
+          candidate(a,t)=-candidate(a,t)
           call assemble_kinetic(bonds,candidate(:,t),coupling,K,status)
           if (status/=0) return
           call slice_exp(K,dt,proposed,status)
@@ -162,9 +194,15 @@ contains
           call slice_logdet(left(:,:,t),proposed,right,trial,code)
           if (code==1) then
             accepted=.false.
-          else
+          else if (code/=0) then
             status=code
-            if (status/=0) return
+            return
+          else if (screen) then
+            ! Conditional on passing the gauge test, u/exp(gate) is uniform.
+            ! Each Metropolis factor separately gives its forward/reverse ratio.
+            trial=2._dp*trial
+            accepted=logu-gate<min(0._dp,trial-current)
+          else
             call gauge_log_weight(candidate,h,dt,loggauge,status,links)
             if (status/=0) return
             trial=links+2._dp*trial
