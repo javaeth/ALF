@@ -1,0 +1,83 @@
+"""Remote serial text-build comparisons. Use an empty results directory."""
+from pathlib import Path
+from concurrent.futures import ThreadPoolExecutor
+import argparse
+import json
+import re
+import subprocess
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+SEEDS = (ROOT/'Scripts_and_Parameters_files/Start/seeds').read_text().split()
+CHAINS, WARM, BINS, BLOCK, SWEEPS = 4, 20, 200, 10, 20
+CASES = [(l, h, lines) for l in ['Square', 'Triangular']
+         for h, lines in [(0.55, True), (0.55, False), (0.05, True), (0., True)]]
+
+
+def run(args):
+    directory, case, index = args
+    lattice, h, lines = case
+    out = directory / f'{lattice}-{h}-{int(lines)}-{index}'
+    out.mkdir()
+    (out/'seeds').write_text(SEEDS[index]+'\n')
+    (out/'parameters').write_text(f"""&VAR_ham_name
+ ham_name='Z2'
+/
+&VAR_lattice
+ Model='Z2', Lattice_type='{lattice}', L1=2, L2=2
+/
+&VAR_Z2
+ Ham_g=0.8, Ham_h={h}, Dtau=0.125, Theta=0.5, N_part=2,
+ N_SUN=2, Projector=.true., Symm=.false., Worldline=.{str(lines).lower()}.
+/
+&VAR_QMC
+ Nwrap=2, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Propose_S0=.true., Ltau=0
+/
+&VAR_errors
+ N_skip={WARM}, N_rebin={BLOCK}
+/
+""")
+    with (out/'log').open('w') as stream:
+        subprocess.run([ROOT/'Prog/ALF.out'], cwd=out, stdout=stream, stderr=subprocess.STDOUT, check=True)
+    print(out, flush=True)
+
+
+def analyze(directory, case):
+    from exact import reference
+    lattice, h, lines = case
+    chains = []
+    for i in range(CHAINS):
+        out = directory / f'{lattice}-{h}-{int(lines)}-{i}'
+        data = []
+        for name in ['Ener', 'Kin', 'Trans', 'Density']:
+            values = []
+            for line in (out/f'{name}_scal').read_text().splitlines():
+                count, value, imag, sign = re.split(r'[(),\s]+', line.strip())
+                assert int(count) == 2 and abs(float(imag)) < 1e-10 and abs(float(sign)-1) < 1e-10
+                values.append(float(value))
+            data.append(values)
+        assert np.shape(data) == (4, WARM+BINS)
+        np.testing.assert_allclose(data[3], 1., atol=1e-10, rtol=0)
+        np.testing.assert_allclose(data[0], np.add(data[1],data[2]), atol=1e-10, rtol=0)
+        chains.append(np.array(data[:3]).T[WARM:])
+    blocks = np.array(chains).reshape(-1,BLOCK,3).mean(axis=1)
+    mean = blocks.mean(axis=0)
+    se = blocks.std(axis=0, ddof=1)/np.sqrt(len(blocks))
+    target = reference(lattice,h)
+    diff = abs(mean-target['split'])
+    print(json.dumps(dict(lattice=lattice,h=h,worldline=lines,mc=mean.tolist(),se=se.tolist(),
+                          **target)), flush=True)
+    return np.all(diff < 5*se+1e-10)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('directory',type=Path)
+    parser.add_argument('--action',choices=['run','analyze','both'],default='both')
+    args = parser.parse_args()
+    if args.action != 'analyze':
+        args.directory.mkdir()
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            list(pool.map(run, [(args.directory,c,i) for c in CASES for i in range(CHAINS)]))
+    if args.action != 'run':
+        assert all([analyze(args.directory,c) for c in CASES])
