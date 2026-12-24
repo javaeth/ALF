@@ -1,0 +1,81 @@
+"""Small periodic Monte Carlo checks. Run after building the serial text executable."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import subprocess
+import numpy as np
+from smoke import INPUTS, ROOT, NAMES, scalar
+
+# lattice, p per spin, g, h, dt, Theta
+CASES = {
+    'static': ('Square', 2, .8, 0., .125, .25),
+    'free': ('Triangular', 1, 0., .55, .25, .25),
+    'square': ('Square', 1, .8, .55, .25, .25),
+    'triangle': ('Triangular', 1, .8, .55, .25, .25),
+}
+CHAINS, WARM, BINS, SWEEPS, BLOCK = 4, 20, 240, 20, 10
+
+
+def chain(task):
+    root, name, number = task
+    geom, p, g, h, dt, theta = CASES[name]
+    run = root / f'{name}-{number}'
+    run.mkdir()
+    seed = (INPUTS/'Start/seeds').read_text().split()[number]
+    (run/'seeds').write_text(seed+'\n')
+    (run/'parameters').write_text(f"""&VAR_ham_name
+ ham_name='Z2_NH'
+/
+&VAR_lattice
+ Model='Z2_NH', Lattice_type='{geom}', L1=2, L2=2
+/
+&VAR_Z2_NH
+ Ham_g={g}, Ham_h={h}, N_part={p}, Dtau={dt}, Theta={theta}, Projector=.true.
+/
+&VAR_QMC
+ Nwrap=1, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0
+/
+""")
+    with (run/'stdout').open('w') as log:
+        subprocess.run([ROOT/'Prog/ALF.out'], cwd=run, stdout=log, stderr=subprocess.STDOUT, check=True)
+    data = np.array([scalar(run/f'{obs}_scal') for obs in NAMES]).T
+    assert data.shape == (BINS+WARM, 4)
+    np.testing.assert_allclose(data[:, 3], 2*p/4, atol=1e-10)
+    np.testing.assert_allclose(data[:, 0], data[:, 1]+data[:, 2], atol=1e-10)
+    return data[WARM:, :3]
+
+
+def report(name, data, target):
+    blocks = data.reshape(-1, BLOCK, 3).mean(axis=1)
+    means = blocks.mean(axis=0)
+    se = blocks.std(axis=0, ddof=1)/np.sqrt(len(blocks))
+    # Sum positive lag correlations within each chain until first nonpositive lag.
+    centered = data[:, :, 0] - means[0]
+    var = np.mean(centered**2)
+    tau = .5
+    for lag in range(1, BINS//2):
+        corr = np.mean(centered[:, :-lag]*centered[:, lag:])/var
+        if corr <= 0:
+            break
+        tau += corr
+    print(json.dumps(dict(case=name, energy_kin_trans=means.tolist(), blocked_se=se.tolist(),
+                          tau_bins=float(tau), reference=target)), flush=True)
+    if target is not None:
+        assert np.all(np.abs(means-target) <= 5*se+1e-10), name
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('directory', type=Path, help='new output directory')
+    parser.add_argument('--targets', type=Path, help='JSON map of cases to [total,kin,trans]')
+    args = parser.parse_args()
+    targets = {'static': [-.5364876595330728, -.5364876595330728, 0.],
+               'free': [-.55*24, 0., -.55*24]}
+    if args.targets:
+        targets.update(json.loads(args.targets.read_text()))
+    args.directory.mkdir()
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        results = list(pool.map(chain, [(args.directory, case, i) for case in CASES for i in range(CHAINS)]))
+    for j, case in enumerate(CASES):
+        report(case, np.array(results[j*CHAINS:(j+1)*CHAINS]), targets.get(case))

@@ -9,6 +9,10 @@ SRCS = Hamiltonians/LRC_mod.F90 control_mod.F90 Fields_mod.F90 Operator_mod.F90 
 	Global_mod.F90 Langevin_HMC_mod.F90 Wrapgr_mod.F90 tau_m_mod.F90 tau_p_mod.F90 QMC_runtime_var_mod.F90 \
 	Dense_projector_mod.F90 Z2_NH_model_mod.F90 Z2_NH_sampling_mod.F90 main.F90
 
+# The dense projector must be able to detect nonfinite matrices and weights.
+# Restrict this change to these objects, including under parallel make.
+Dense_projector_mod.o Z2_NH_model_mod.o Z2_NH_sampling_mod.o Hamiltonians/Hamiltonian_Z2_NH_smod.o: private ALF_FLAGS_PROG := $(filter-out -ffast-math,$(ALF_FLAGS_PROG))
+
 # Dependency helper variables
 DEPSFILE := .deps.mk
 DEPSGEN := ./gen_deps.py
