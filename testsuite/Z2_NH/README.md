@@ -27,7 +27,7 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 | Projector, Symm, N_SUN, Nwrap, Ltau | Use T, F, 2, 1, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
 | Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
 
-Every proposal rebuilds all slice exponentials and both QR-stabilized projector halves. Use small systems. At h=0 updates flip entire worldlines. At positive h the sampler also attempts single-slice flips. Both regimes include a full refresh proposal. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
+For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices before global moves. Whole-line and refresh proposals retain the complete reference calculation. Use small systems. At h=0 updates flip entire worldlines. At positive h the sampler also attempts single-slice flips. Both regimes include a full refresh proposal. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
 
 ## Reproduce the checks
 
@@ -70,3 +70,44 @@ Each row uses four chains with 20 warm-up bins followed by 240 bins of 20 sweeps
 | Triangular, g=0, h=0.55 | −13.200000 | −13.144539 ± 0.054492 | 0.50 |
 
 All rows use Theta=0.25. Positive-h cases use Dtau=0.25 and one particle per spin. The static square uses Dtau=0.125 and two particles per spin. Its reference sums all 65,536 static histories. The interacting positive-h references contract the symmetric basis of the two parallel spins entering each directed matrix element, keeping 6,561 square and 531,441 triangular gauge configurations. The production sampler keeps the spins independent. These checks validate finite projectors. Larger lattices, the strong-field limit and throughput scaling remain separate studies.
+
+## Phase 1 cache verification and profile
+
+On Melmac, the optimized serial build at `c378fd77` was compared with the pre-cache executable (production sources identical to `501c7663`). All 14 fixed-seed cases matched byte for byte in the four scalar output files, final field/RNG checkpoint and metadata. This checks sampled trajectories at output boundaries. The local log ratios are mathematically equivalent but evaluated in a different floating-point order, so equality for every possible seed is not guaranteed.
+
+Each geometry used the following cases with g=0.8, Dtau=0.125 and seeds indexed from zero in Start/seeds. Times are single-thread elapsed seconds reported by ALF, with multiple independent runs on the host. The short runs check outputs, not equilibrium statistics.
+
+| L | slices | p | h | sweeps × bins | seed index |
+|---|---:|---:|---:|---|---:|
+| 6 | 32 | 18 | .55 | 2 × 1 | 0 |
+| 4 | 32 | 8 | .55 | 5 × 1 | 0 |
+| 3 | 8 | 3 | 1.2 | 5 × 12 | 1 |
+| 3 | 8 | 0 | .55 | 3 × 4 | 0 |
+| 3 | 8 | 9 | .55 | 3 × 4 | 1 |
+| 3 | 8 | 4 | 0 | 4 × 5 | 2 |
+| 3 | 4 | 3 | .55 | 3 × 10 | 3 |
+
+| 32-slice case | Original | Cached | Factor |
+|---|---:|---:|---:|
+| Triangular 6×6 | 33.057 | 2.087 | 15.84× |
+| Square 6×6 | 22.397 | 1.408 | 15.90× |
+| Triangular 4×4 | 5.883 | 0.378 | 15.58× |
+| Square 4×4 | 4.007 | 0.253 | 15.84× |
+
+Short histories gave noisy results (0.58–4.26× on 3×3). The h=0 path has no local proposals and receives no algorithmic acceleration.
+
+Separate SYSTEM_CLOCK measurements on six 6×6 sweeps gave the following percentages of sweep time. Each row includes its callees. Minor variation comes from timing overhead and including the initial history evaluation. The triangular run matched its uninstrumented control in all four scalar files and the final checkpoint.
+
+| Routine | Triangular | Square |
+|---|---:|---:|
+| slice_exp, local and full histories | 87.95 | 88.29 |
+| project, full midpoint | 6.11 | 6.41 |
+| slice_logdet | 3.75 | 3.63 |
+| gauge_log_weight | 1.05 | 0.72 |
+| assemble_kinetic | 0.70 | 0.59 |
+| prefix and suffix updates | 0.10 | 0.15 |
+| local candidate copy | 0.18 | 0.12 |
+| RNG, local acceptance and counters combined | 0.06 | 0.06 |
+| measurement and bin/checkpoint output | 0.08 | 0.09 |
+
+On the triangle the Taylor multiply/divide alone used 63.83%, summation, finiteness and norm checks 14.36%, squaring 5.17% and exponential setup 3.51%. Full midpoint QR used 3.10% and propagation 2.53%. Whole-worldline attempts accounted for 49.89% of sweep time across routines. Their 624 proposals required 19,968 exponentials compared with 20,818 for local proposals. Prioritize a sparse right multiply in the Taylor loop. Preserve both directions and sum parallel bonds before multiplying. Validate against dense exponentials and fixed histories before changing defaults.

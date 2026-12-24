@@ -4,7 +4,7 @@ module test_draws
   implicit none
   integer, parameter :: dp=kind(0.d0)
   integer :: position,ndraws
-  real(dp) :: draws(8)
+  real(dp) :: draws(64)
 contains
   function injected_draw() result(value)
     real(dp) :: value
@@ -106,7 +106,47 @@ program test_balance
     call check(maxval(abs(green-newgreen))<tolerance,'acceptance installs matching Green function')
     if (h==0._dp) call check(all(z(:,1)==z(:,2)),'zero-h sweep stays static')
   end do
+  call check_cached_sweep()
 contains
+  subroutine check_cached_sweep()
+    ! Drive a noncommuting, two-particle history through every local proposal.
+    ! Replay the same draws with the original full midpoint determinant.
+    use Z2_NH_sampling_mod, only: metropolis_accept
+    integer :: edges(2,3),initial(6,4),ref(6,4),proposal(6,4),field,slice,rc,naccept
+    real(dp) :: trial(3,2),gr(3,3),refgr(3,3),lw,lw2,oldrel,newrel
+    edges=reshape([1,2,2,3,3,1],[2,3])
+    initial=1
+    initial(2,1)=-1; initial(3,3)=-1; initial(5,4)=-1
+    ref=initial
+    call make_trial(trial)
+    draws=0.75_dp; ndraws=0; naccept=0
+    do slice=1,4
+      do field=1,6
+        proposal=ref
+        proposal(field,slice)=-proposal(field,slice)
+        call evaluate_history(ref,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,oldrel)
+        call check(rc==0,'reference history')
+        call evaluate_history(proposal,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,newrel)
+        call check(rc==0,'reference proposal')
+        draws(ndraws+1)=0.1_dp
+        draws(ndraws+2)=merge(0.001_dp,0.82_dp,mod(field+slice,3)==0)
+        ndraws=ndraws+2
+        if (metropolis_accept(oldrel,newrel,draws(ndraws))) then
+          ref=proposal
+          naccept=naccept+1
+        endif
+      enddo
+    enddo
+    call check(naccept>0.and.naccept<24,'both outcomes exercised')
+    ndraws=ndraws+7  ! Skip six worldlines and the independent refresh.
+    position=0
+    call sweep(initial,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,injected_draw)
+    call check(rc==0.and.position==ndraws,'cached draw order')
+    call check(all(initial==ref),'cached trajectory matches full rebuild')
+    call evaluate_history(ref,edges,coupling,0.55_dp,dt,trial,lw2,refgr,rc)
+    call check(rc==0.and.lw==lw2.and.all(gr==refgr),'identical midpoint after cached sweep')
+  end subroutine
+
   subroutine flip_kernel(flipmask)
     integer, intent(in) :: flipmask
     integer :: from,to
