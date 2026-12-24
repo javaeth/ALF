@@ -10,7 +10,38 @@ module Dense_projector_mod
   integer, parameter, public :: dense_bad_input=2, dense_nonfinite=3
   integer, parameter, public :: dense_no_convergence=4, dense_lapack_error=5
   integer, parameter, public :: dense_rank_loss=6, dense_unstable=7
-  public :: slice_exp
+  public :: slice_exp, project
+  interface
+    subroutine dgeqrf(m,n,a,lda,tau,work,lwork,info)
+      import dp
+      integer, intent(in) :: m,n,lda,lwork
+      integer, intent(out) :: info
+      real(dp), intent(inout) :: a(lda,*)
+      real(dp), intent(out) :: tau(*),work(*)
+    end subroutine dgeqrf
+    subroutine dorgqr(m,n,k,a,lda,tau,work,lwork,info)
+      import dp
+      integer, intent(in) :: m,n,k,lda,lwork
+      integer, intent(out) :: info
+      real(dp), intent(inout) :: a(lda,*)
+      real(dp), intent(in) :: tau(*)
+      real(dp), intent(out) :: work(*)
+    end subroutine dorgqr
+    subroutine dgetrf(m,n,a,lda,ipiv,info)
+      import dp
+      integer, intent(in) :: m,n,lda
+      integer, intent(out) :: ipiv(*),info
+      real(dp), intent(inout) :: a(lda,*)
+    end subroutine dgetrf
+    subroutine dgetrs(trans,n,nrhs,a,lda,ipiv,b,ldb,info)
+      import dp
+      character, intent(in) :: trans
+      integer, intent(in) :: n,nrhs,lda,ldb,ipiv(*)
+      integer, intent(out) :: info
+      real(dp), intent(in) :: a(lda,*)
+      real(dp), intent(inout) :: b(ldb,*)
+    end subroutine dgetrs
+  end interface
 contains
   subroutine identity(a)
     real(dp), intent(out) :: a(:,:)
@@ -79,4 +110,123 @@ contains
     B=total
     status=dense_success
   end subroutine slice_exp
+  ! QR factors are discarded only after recording |det R|. No small-diagonal
+  ! threshold is used: a finite small determinant is still a valid weight.
+  subroutine thin_qr(q,logscale,status)
+    real(dp), intent(inout) :: q(:,:),logscale
+    integer, intent(out) :: status
+    real(dp), allocatable :: tau(:),work(:)
+    real(dp) :: query(1)
+    integer :: n,p,info,lwork,j
+    n=size(q,1); p=size(q,2)
+    status=dense_nonfinite
+    if (.not.all(ieee_is_finite(q))) return
+    allocate(tau(p))
+    status=dense_lapack_error
+    call dgeqrf(n,p,q,n,tau,query,-1,info)
+    if (info/=0) return
+    if (.not.ieee_is_finite(query(1))) return
+    if (query(1)<1.d0 .or. query(1)>real(huge(lwork)-1,dp)) return
+    lwork=ceiling(query(1))
+    allocate(work(lwork))
+    call dgeqrf(n,p,q,n,tau,work,lwork,info)
+    if (info/=0) return
+    status=dense_nonfinite
+    if (.not.all(ieee_is_finite(q))) return
+    do j=1,p
+      status=dense_rank_loss
+      if (q(j,j)==0.d0) return
+      logscale=logscale+log(abs(q(j,j)))
+    end do
+    status=dense_nonfinite
+    if (.not.ieee_is_finite(logscale)) return
+    status=dense_lapack_error
+    call dorgqr(n,p,p,q,n,tau,query,-1,info)
+    if (info/=0) return
+    if (.not.ieee_is_finite(query(1))) return
+    if (query(1)<1.d0 .or. query(1)>real(huge(lwork)-1,dp)) return
+    lwork=ceiling(query(1))
+    deallocate(work)
+    allocate(work(lwork))
+    call dorgqr(n,p,p,q,n,tau,work,lwork,info)
+    if (info/=0) return
+    status=dense_nonfinite
+    if (.not.all(ieee_is_finite(q))) return
+    status=dense_success
+  end subroutine thin_qr
+
+  subroutine project(B,P,m,logabsdet,G,status)
+    real(dp), intent(in) :: B(:,:,:),P(:,:)
+    integer, intent(in) :: m
+    real(dp), intent(out) :: logabsdet,G(:,:)
+    integer, intent(out) :: status
+    real(dp), allocatable :: qr(:,:),ql(:,:),next(:,:),c(:,:),lu(:,:),y(:,:),residual(:,:)
+    integer, allocatable :: pivot(:)
+    real(dp) :: logr,logl,scale,resnorm
+    integer :: n,particles,nt,t,j,info
+    G=0.d0
+    logabsdet=-huge(1.d0)
+    status=dense_bad_input
+    n=size(B,1); nt=size(B,3); particles=size(P,2)
+    if (n<1 .or. size(B,2)/=n .or. size(P,1)/=n) return
+    if (particles>n .or. m<1 .or. m>=nt) return
+    if (size(G,1)/=n .or. size(G,2)/=n) return
+    if (.not.all(ieee_is_finite(B)) .or. .not.all(ieee_is_finite(P))) return
+    if (particles==0) then
+      call identity(G)
+      logabsdet=0.d0
+      status=dense_success
+      return
+    end if
+    allocate(qr(n,particles),ql(n,particles),next(n,particles))
+    qr=P; ql=P
+    logr=0.d0; logl=0.d0
+    do t=1,m
+      next=matmul(B(:,:,t),qr)
+      qr=next
+      call thin_qr(qr,logr,status)
+      if (status/=dense_success) return
+    end do
+    ! Stored left columns: last physical slice first, each transposed.
+    do t=nt,m+1,-1
+      next=matmul(transpose(B(:,:,t)),ql)
+      ql=next
+      call thin_qr(ql,logl,status)
+      if (status/=dense_success) return
+    end do
+    allocate(c(particles,particles),lu(particles,particles),pivot(particles),y(particles,n))
+    c=matmul(transpose(ql),qr)
+    lu=c
+    call dgetrf(particles,particles,lu,particles,pivot,info)
+    status=dense_lapack_error
+    if (info<0) return
+    status=dense_zero_weight
+    if (info>0) return
+    status=dense_nonfinite
+    if (.not.all(ieee_is_finite(lu))) return
+    logabsdet=logr+logl
+    do j=1,particles
+      logabsdet=logabsdet+log(abs(lu(j,j)))
+    end do
+    if (.not.ieee_is_finite(logabsdet)) return
+    y=transpose(ql)
+    call dgetrs('N',particles,n,lu,particles,pivot,y,particles,info)
+    status=dense_lapack_error
+    if (info/=0) return
+    status=dense_nonfinite
+    if (.not.all(ieee_is_finite(y))) return
+    ! Check a normwise backward residual. Ill-conditioned but accurately
+    ! solved overlaps remain valid; no arbitrary determinant cutoff is used.
+    residual=matmul(c,y)-transpose(ql)
+    scale=max(1.d0,real(particles,dp)*maxval(abs(c))*maxval(abs(y)),maxval(abs(ql)))
+    resnorm=maxval(abs(residual))
+    if (.not.ieee_is_finite(scale) .or. .not.ieee_is_finite(resnorm)) return
+    status=dense_unstable
+    if (resnorm>256.d0*epsilon(1.d0)*real(n,dp)*scale) return
+    call identity(G)
+    G=G-matmul(qr,y)
+    status=dense_nonfinite
+    if (.not.all(ieee_is_finite(G))) return
+    status=dense_success
+  end subroutine project
 end module Dense_projector_mod

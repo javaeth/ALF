@@ -66,8 +66,106 @@ program test_dense
   k(1,1)=ieee_value(0.d0,ieee_quiet_nan)
   call slice_exp(k,1.d0,b,status)
   call check(status==dense_bad_input,'reject NaN input')
+  call projector_checks()
   print *, 'dense projector checks passed'
 contains
+  subroutine projector_checks()
+    real(dp) :: slices(3,3,4),trial(3,2),green(3,3),density(3,3),logdet
+    real(dp) :: left(3,2),right(3,2),overlap(2,2),inverse(2,2),want(3,3),det
+    real(dp) :: one(3,1),two_slices(3,3,2),empty(3,0),full(3,3)
+    real(dp), allocatable :: long_slices(:,:,:),reversed(:,:,:)
+    real(dp) :: reverse_log,reverse_g(3,3)
+    integer :: t,cut,j,code
+    trial=eye(:,1:2)
+    do t=1,4
+      slices(:,:,t)=eye
+    end do
+    ! A deliberately asymmetric, noncommuting history, with p>1.
+    slices(1,2,1)=0.3d0; slices(3,1,1)=-0.2d0
+    slices(2,3,2)=0.4d0; slices(1,1,2)=1.2d0
+    slices(3,2,3)=-0.6d0; slices(2,1,3)=0.1d0
+    slices(1,3,4)=0.5d0; slices(2,2,4)=0.8d0
+    do cut=1,3
+      right=trial; left=trial
+      do t=1,cut
+        right=matmul(slices(:,:,t),right)
+      end do
+      do t=4,cut+1,-1
+        left=matmul(transpose(slices(:,:,t)),left)
+      end do
+      overlap=matmul(transpose(left),right)
+      det=overlap(1,1)*overlap(2,2)-overlap(1,2)*overlap(2,1)
+      inverse(1,1)=overlap(2,2)/det; inverse(2,2)=overlap(1,1)/det
+      inverse(1,2)=-overlap(1,2)/det; inverse(2,1)=-overlap(2,1)/det
+      want=eye-matmul(matmul(right,inverse),transpose(left))
+      call project(slices,trial,cut,logdet,green,code)
+      call check(code==0,'short projector status')
+      call check(abs(logdet-log(abs(det)))<1.d-12,'short determinant')
+      call close(green,want,1.d-12,'direct product and left ordering')
+      density=eye-green
+      call close(matmul(density,density),density,1.d-12,'projector idempotence')
+      call check(abs(sum([(density(j,j),j=1,3)])-2.d0)<1.d-12,'projector trace')
+      call check(maxval(abs(density-transpose(density)))>1.d-3,'asymmetric density')
+    end do
+    allocate(reversed(3,3,4))
+    do t=1,4
+      reversed(:,:,t)=transpose(slices(:,:,5-t))
+    end do
+    call project(slices,trial,2,logdet,green,code)
+    call check(code==0,'time reversal source status')
+    call project(reversed,trial,2,reverse_log,reverse_g,code)
+    call check(code==0,'time reversal status')
+    call check(abs(reverse_log-logdet)<1.d-12,'time reversal determinant')
+    call close(reverse_g,transpose(green),1.d-12,'time reversal green')
+    one=eye(:,1:1)
+    two_slices(:,:,1)=eye; two_slices(:,:,2)=eye
+    call project(two_slices,one,1,logdet,green,code)
+    call check(code==0 .and. abs(logdet)<1.d-14,'positive determinant')
+    two_slices(1,1,1)=-1.d0
+    call project(two_slices,one,1,logdet,green,code)
+    call check(code==0 .and. abs(logdet)<1.d-14,'negative determinant magnitude')
+    call close(green,eye-matmul(one,transpose(one)),1.d-13,'negative determinant green')
+    two_slices(:,:,1)=eye
+    two_slices(1,1,1)=0.d0; two_slices(2,2,1)=0.d0
+    two_slices(1,2,1)=1.d0; two_slices(2,1,1)=1.d0
+    call project(two_slices,one,1,logdet,green,code)
+    call check(code==dense_zero_weight,'exact zero overlap')
+    two_slices(:,:,1)=0.d0
+    call project(two_slices,one,1,logdet,green,code)
+    call check(code==dense_rank_loss,'propagation rank loss')
+    call project(slices,empty,2,logdet,green,code)
+    call check(code==0 .and. logdet==0.d0,'vacuum determinant')
+    call close(green,eye,0.d0,'vacuum green')
+    full=eye
+    call project(slices,full,2,logdet,green,code)
+    call check(code==0,'full occupancy status')
+    call check(abs(logdet-log(0.96d0))<1.d-12,'full occupancy determinant')
+    call close(green,0.d0*eye,1.d-12,'full occupancy green')
+    allocate(long_slices(3,3,400))
+    do t=1,400
+      long_slices(:,:,t)=0.d0
+      long_slices(1,1,t)=exp(5.d0)
+      long_slices(2,2,t)=exp(-2.d0)
+      long_slices(3,3,t)=exp(0.5d0)
+    end do
+    call project(long_slices,trial,200,logdet,green,code)
+    call check(code==0,'long diagonal status')
+    call check(abs(logdet-1200.d0)<1.d-9,'long log determinant exceeds direct range')
+    want=eye; want(1,1)=0.d0; want(2,2)=0.d0
+    call close(green,want,1.d-12,'long diagonal green')
+    call project(slices,trial,0,logdet,green,code)
+    call check(code==dense_bad_input,'invalid cut')
+    call project(slices,trial,4,logdet,green,code)
+    call check(code==dense_bad_input,'invalid final cut')
+    ! Tiny finite weights must never be treated as zero by a cutoff.
+    two_slices(:,:,1)=eye; two_slices(:,:,2)=eye
+    two_slices(1,1,1)=1.d-200
+    call project(two_slices,one,1,logdet,green,code)
+    call check(code==0,'tiny nonzero determinant status')
+    call check(abs(logdet-log(1.d-200))<1.d-12,'tiny nonzero log determinant')
+    call close(green,eye-matmul(one,transpose(one)),1.d-12,'tiny weight green')
+  end subroutine projector_checks
+
   subroutine check(ok,label)
     logical, intent(in) :: ok
     character(*), intent(in) :: label
