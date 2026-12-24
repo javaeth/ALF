@@ -71,18 +71,19 @@ contains
     status=0
   end subroutine gauge_log_weight
 
-  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,logfermion,qr_interval)
+  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,logfermion,qr_interval,gauss_site)
     integer, intent(in) :: z(:,:),bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
     real(dp), intent(out) :: logW,G(:,:)
     real(dp), optional, intent(out) :: relative
     integer, intent(out) :: status
-    integer, optional, intent(in) :: qr_interval
+    integer, optional, intent(in) :: qr_interval,gauss_site
     real(dp), optional, intent(out) :: logfermion
     real(dp), allocatable, optional, intent(out) :: slices(:,:,:)
     real(dp), allocatable :: K(:,:),B(:,:,:)
     real(dp) :: loggauge,logdet,loglinks
-    integer :: n,nt,t,err(size(z,2))
+    integer :: n,nt,t,err(size(z,2)),edge
+    integer, allocatable :: ket(:,:)
     G=0._dp; logW=ieee_value(0._dp,ieee_negative_inf); status=2
     n=size(P,1); nt=size(z,2)
     if (n<1 .or. size(P,2)>n) return
@@ -91,12 +92,29 @@ contains
     if (.not.all(ieee_is_finite(P))) return
     call gauge_log_weight(z,h,dt,loggauge,status,loglinks)
     if (status/=0) return
+    ! In the Gauss numerator change variables on the ket half only.
+    ! The inserted X star exactly cancels the seam in the temporal transfer,
+    ! including at h=0. The +X boundary is unchanged. Use the original
+    ! gauge weight above, and the transformed signs only in the hopping.
+    if (present(gauss_site)) then
+      status=2
+      if (gauss_site<1.or.gauss_site>n) return
+      allocate(ket(size(z,1),nt/2))
+      ket=z(:,:nt/2)
+      do edge=1,size(bonds,2)
+        if (any(bonds(:,edge)==gauss_site)) ket(2*edge-1:2*edge,:)=-ket(2*edge-1:2*edge,:)
+      enddo
+    endif
     allocate(B(n,n,nt))
     !$omp parallel private(K) num_threads(projector_threads(nt))
     allocate(K(n,n))
     !$omp do schedule(static)
     do t=1,nt
-      call assemble_kinetic(bonds,z(:,t),coupling,K,err(t))
+      if (present(gauss_site).and.t<=nt/2) then
+        call assemble_kinetic(bonds,ket(:,t),coupling,K,err(t))
+      else
+        call assemble_kinetic(bonds,z(:,t),coupling,K,err(t))
+      endif
       if (err(t)==0) call slice_exp(K,dt,B(:,:,t),err(t))
     end do
     !$omp end do
@@ -106,6 +124,8 @@ contains
       status=err(t)
       if (status/=0) return
     enddo
+    ! Insert (-1)^n after the last ket hop for both identical spins.
+    if (present(gauss_site)) B(gauss_site,:,nt/2)=-B(gauss_site,:,nt/2)
     call project(B,P,nt/2,logdet,G,status,qr_interval)
     if (status/=0) return
     logW=loggauge+2._dp*logdet

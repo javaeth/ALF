@@ -5,6 +5,7 @@ submodule (Hamiltonian_main) ham_Z2_smod
   use Lattices_v3, only: Lattice, Unit_cell
   use Predefined_Lattices, only: Predefined_Latt
   use WaveFunction_mod, only: WF_alloc
+  use Z2_observables_mod, only: setup_z2_obs,record_z2_obs
   use QMC_runtime_var
   use Z2_NH_model_mod, only: line_qr_interval, make_bonds, make_trial
   use Predefined_Int, only: Predefined_Int_Ising_SUN
@@ -47,7 +48,8 @@ submodule (Hamiltonian_main) ham_Z2_smod
   real(kind=kind(0.d0)) :: Theta = 1.d0
   !#PARAMETERS END#
 
-  integer :: line_interval
+  integer :: line_interval,probe_site
+  integer, allocatable :: displacement(:,:)
   type(Lattice) :: latt
   type(Unit_cell) :: cell
   integer, allocatable :: bonds(:,:), z(:,:)
@@ -244,19 +246,18 @@ contains
 
   subroutine Alloc_obs(Ltau)
     integer, intent(in) :: Ltau
-    character(64), parameter :: names(4)=[character(64)::'Ener','Kin','Trans','Density']
-    integer :: i
     call require(Ltau==0,'No time-displaced measurements')
-    allocate(Obs_scal(4))
-    do i=1,4
-      call Obser_Vec_make(Obs_scal(i),1,names(i))
-    enddo
+    call setup_z2_obs(Obs_scal,latt,L1,L2,cell%N_coord,bonds,.false.,displacement)
+    probe_site=0
   end subroutine
 
   subroutine Obser(GR,Phase,Ntau,Mc_step_weight)
     complex(rk), intent(in) :: GR(Ndim,Ndim,N_FL),Phase
     integer, intent(in) :: Ntau
     real(rk), intent(in) :: Mc_step_weight
+    integer :: status
+    real(rk) :: gauss,inserted
+    real(rk) :: reference
     real(rk) :: values(4),field,sechx
     integer :: i,j,b,z1,z2
     call require(Ntau==Thtrot,'Expected a midpoint measurement')
@@ -278,11 +279,17 @@ contains
     do i=1,Ndim
       values(4)=values(4)+2._rk*(1._rk-real(GR(i,i,1),rk))/Ndim
     enddo
-    call require(all(ieee_is_finite(values)),'Nonfinite midpoint measurement')
-    do i=1,4
-      Obs_scal(i)%N=Obs_scal(i)%N+1
-      Obs_scal(i)%Ave_sign=Obs_scal(i)%Ave_sign+real(Phase,rk)*Mc_step_weight
-      Obs_scal(i)%Obs_vec(1)=Obs_scal(i)%Obs_vec(1)+Phase*values(i)*Mc_step_weight
-    enddo
+    ! Cycle through sites without drawing any Monte Carlo random numbers.
+    probe_site=mod(probe_site,Ndim)+1
+    ! Use the instantaneous fields on each ALF pass, including local-only runs.
+    z=nint(real(nsigma%f,rk))
+    call bond_logdet(bonds,z,Dtau*Ham_g,trial,reference,status)
+    call require(status==0,'Gauss denominator failed')
+    call bond_logdet(bonds,z,Dtau*Ham_g,trial,inserted,status,gauss_site=probe_site)
+    call require(status==0,'Gauss insertion failed')
+    gauss=exp(2._rk*(inserted-reference))
+    call record_z2_obs(Obs_scal,latt,cell%N_coord,displacement,z(:,Ntau:Ntau+1),Ham_h*Dtau, &
+                       real(GR(:,:,1),rk),values,gauss,Phase,Mc_step_weight,status)
+    call require(status==0,'Nonfinite midpoint measurement')
   end subroutine
 end submodule ham_Z2_smod

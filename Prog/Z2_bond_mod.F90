@@ -15,12 +15,12 @@ contains
     accept_line=log(u)<min(0._dp,2._dp*(proposed-current))
   end function
 
-  subroutine bond_logdet(bonds,z,step,P,value,status,qr_interval)
+  subroutine bond_logdet(bonds,z,step,P,value,status,qr_interval,gauss_site)
     integer, intent(in) :: bonds(:,:),z(:,:)
     real(dp), intent(in) :: step,P(:,:)
     real(dp), intent(out) :: value
     integer, intent(out) :: status
-    integer, optional, intent(in) :: qr_interval
+    integer, optional, intent(in) :: qr_interval,gauss_site
     real(dp), allocatable :: orbitals(:,:),q(:,:,:),tmp(:)
     real(dp) :: c,s,w,scale(2)
     integer :: m,n,np,side,k,t,b,i,j,first,last,stride,err(2),block_size
@@ -29,6 +29,9 @@ contains
     status=dense_bad_input
     if (block_size<1.or.size(z,2)<2.or.mod(size(z,2),2)/=0) return
     n=size(P,1); np=size(P,2); m=size(z,2)/2
+    if (present(gauss_site)) then
+      if (gauss_site<1.or.gauss_site>n) return
+    endif
     ! On its endpoints the exchange matrix J obeys J**2=I, so
     ! exp(-step*z*J) = cosh(step)*I - z*sinh(step)*J exactly.
     c=cosh(step); s=-sinh(step)
@@ -47,6 +50,10 @@ contains
         do b=first,last,stride
           i=bonds(1,b); j=bonds(2,b)
           w=s*z(b,t)
+          ! Relabel the ket star for the X insertion at the midpoint.
+          if (present(gauss_site)) then
+            if (side==1.and.(i==gauss_site.or.j==gauss_site)) w=-w
+          endif
           tmp=orbitals(:,i)
           orbitals(:,i)=c*tmp+w*orbitals(:,j)
           orbitals(:,j)=w*tmp+c*orbitals(:,j)
@@ -63,6 +70,8 @@ contains
     !$omp end parallel do
     status=maxval(err)
     if (status/=0) return
+    ! On-site fermion parity negates one row of the outgoing ket.
+    if (present(gauss_site)) q(gauss_site,:,1)=-q(gauss_site,:,1)
     call overlap_logdet(q(:,:,2),q(:,:,1),value,status)
     if (status/=0) return
     value=value+sum(scale)
