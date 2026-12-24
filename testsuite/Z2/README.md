@@ -29,6 +29,40 @@ cp Scripts_and_Parameters_files/Z2/Square/parameters Scripts_and_Parameters_file
 - In `&VAR_QMC`, use `Sequential=.true.`, `Ltau=0`, `LOBS_ST=LOBS_EN=0` and disable the generic global moves, MALA, HMC and Langevin. `Propose_S0=.true.` uses the bare gauge heat bath to propose local flips. With `.false.` ALF tests the joint Metropolis ratio. Choose positive Nwrap for the ALF sequential passes. Set `LineQR` in `&VAR_Z2` to control worldline stabilization independently.
 - ALF measures at the midpoint on both passes. Ener, Kin and Trans are total energies, Density is per site. The info file reports effective local acceptance and global acceptance for attempted lines with accepted moves. Resume with confout_0 renamed to confin_0 and confout_z2.meta renamed to confin_z2.meta, preserving any .h5 extension and all MPI ranks.
 
+## Midpoint observables
+
+Both projectors write the following measurements automatically. Use ALF's vector
+files (`*_scal`) to retain real-space components without a Fourier transform.
+The component labels are in `*_scal_info`. HDF5 builds use the corresponding
+groups in `data.h5`. The existing `Density_scal` is still the mean filling.
+
+| Output | Measurement |
+|---|---|
+| `Spin_scal` | ⟨Sᶻᵢ Sᶻⱼ⟩ with Sᶻ = (n↑ − n↓)/2 |
+| `Pair_scal` | ⟨Δᵢ† Δⱼ⟩ with Δᵢ = cᵢ↓ cᵢ↑. The on-site value is double occupancy. |
+| `DensityDensity_scal` | Full ⟨nᵢ nⱼ⟩ for n = n↑ + n↓. Includes the on-site contact term and retains the disconnected part. |
+| `Flux_scal` | Mean product of Z along elementary loops. Square components are clockwise and counterclockwise. Triangular components give that pair for up triangles, then down triangles. For Z2 both orientations coincide. |
+| `Gauss_scal` | Local Gauss operator, cycling through one site per measurement without random draws. |
+| `RelativeZ_scal` | Z2_NH only. Mean product of the two opposite hopping signs on each bond. Z2 has only one field. |
+
+For the first three rows, average over translations at fixed displacement
+rᵢ − rⱼ = dx a₁ + dy a₂. Wrap dx and dy into [0,L1) and [0,L2).
+The zero-based component is dx + L1 dy. Opposite displacements remain distinct.
+With Dᵢⱼ = δᵢⱼ − Gⱼᵢ for one spin, the respective contractions are
+Dᵢⱼ Gᵢⱼ / 2, Dᵢⱼ² and 4 Dᵢᵢ Dⱼⱼ + 2 Dᵢⱼ Gᵢⱼ.
+In particular, the first density component equals the filling plus twice the
+first pair component. For each distinct Z in a product use the midpoint
+insertion (zₘ + zₘ₊₁)/(2 cosh(h Dtau)).
+
+For the Gauss numerator, relabel all incident fields on the ket half, including
+both directions in Z2_NH. The inserted X star cancels the resulting change at
+the cut and the +X boundary is invariant, so the original gauge weight applies
+even at h=0. Negate the probed orbital row at the cut for fermion parity and
+divide the resulting squared determinant by the original squared determinant.
+The paired trial fixes Gᵢ = +1 and each transfer preserves it. This estimator
+checks consistency in that sector. It cannot establish which sector an
+unconstrained calculation would favor.
+
 ## Transfer and updates
 
 ALF applies the two-site Ising operators in increasing bond order in the ket. Each factor in the endpoint subspace has diagonal cosh(g Dtau) and off-diagonal −Z sinh(g Dtau). The ordered product introduces bond splitting error at finite Dtau. The bra reverses the order of factors and slices when propagating stored columns. The transverse transfer uses open time and half steps at the boundaries and the measurement cut. A temporal mismatch costs a factor tanh(h Dtau). At the midpoint the Z insertion is the average of adjacent signs divided by cosh(h Dtau). The X insertion is tanh(h Dtau) for equal signs and its reciprocal for opposite signs.
@@ -50,7 +84,25 @@ cmake --build "$build" -j6
 ctest --test-dir "$build" --output-on-failure
 python3 testsuite/Z2/check_chains.py short-results
 python3 testsuite/Z2/check_chains.py long-results --long
+python3 testsuite/Z2/measure_chains.py midpoint-results
 ```
+
+The [midpoint comparison](measure_chains.py) runs eight independent seeds per
+case, using a fresh directory, a serial text executable and SciPy with batched
+`expm` support. It writes `comparison.csv`. The [reference](measure_exact.py)
+acts on the full two-spin fixed-particle Fock space for each gauge state. It
+uses the ordered bond transfer for Z2 and the full hopping exponential for
+Z2_NH, keeping independent bra and ket amplitudes. Parallel directed signs
+entering the same hopping matrix element in Z2_NH admit an exact symmetric
+three-state representation on these 2×2 clusters.
+
+On Melmac with unit hopping at half filling, both models and both lattices
+were checked at h=0 and 0.55 with Theta=Dtau=0.25 and worldlines enabled.
+Each chain discarded 20 bins and retained 200 bins of 20 sweeps. All 132
+components agreed with the finite-step reference within 2.97 standard errors
+using blocks of ten bins. The largest density discrepancy was 2.19 standard
+errors. The [unit test](test_measure.F90) also checks a trial outside the
+physical sector with Gauss expectation 1/4. These are finite-projection tests.
 
 [Exact diagonalization](exact.py) uses the physical X basis on periodic 2×2 clusters at half filling. In this basis a hop exchanges a fermion and reverses the link X bit. The code includes fermionic permutation signs. It computes the lowest energy, the exact finite-Theta projection, and the corresponding ordered many-body transfer at Dtau and Dtau/2. The last two calculations distinguish projection and time-step errors. Compare QMC to the ordered transfer at the same Dtau.
 
