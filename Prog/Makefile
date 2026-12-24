@@ -15,6 +15,11 @@ NH_OBJS = Dense_projector_mod.o Z2_NH_model_mod.o Z2_NH_sampling_mod.o Hamiltoni
 NH_OBJS += Z2_bond_mod.o Hamiltonians/Hamiltonian_Z2_smod.o
 FLAGS_FOR_TARGET = $(if $(filter $@,$(NH_OBJS)),$(filter-out -ffast-math,$(ALF_FLAGS_PROG)),$(ALF_FLAGS_PROG))
 
+# Keep native instruction selection opt-in for portable cluster binaries.
+Z2_KERNELS = Dense_projector_mod.o Z2_bond_mod.o
+Z2_FLAGS = $(strip $(Z2_ARCH_FLAGS) $(ALF_Z2_BLAS_FLAGS))
+FLAGS_FOR_TARGET += $(if $(filter $@,$(Z2_KERNELS)),$(Z2_FLAGS))
+
 # Dependency helper variables
 DEPSFILE := .deps.mk
 DEPSGEN := ./gen_deps.py
@@ -26,6 +31,13 @@ all: program
 -include $(DEPSFILE)
 
 program: ALF.out
+
+# Changes to either option must take effect even on an incremental build.
+.PHONY: check_z2_flags
+.z2_flags: check_z2_flags
+	@printf '%s\n' '$(Z2_FLAGS)' | cmp -s - $@ || printf '%s\n' '$(Z2_FLAGS)' > $@
+
+$(Z2_KERNELS): .z2_flags
 
 ALF.out: $(DEPSFILE) $(OBJS)
 	@echo "Link program"
@@ -70,7 +82,7 @@ $(DEPSFILE): $(SRCS) $(DEPSGEN) Hamiltonians.list $(HAM_LIST_D) $(shell ./parse_
 	python3 $(DEPSGEN) $(SRCS) $(shell ./parse_ham.py --print_src_list) > $(DEPSFILE)
 
 tidy: $(DEPSFILE)
-	rm -f $(OBJS) $(OHAM) $(MODS) hamiltonian*.mod hamiltonian*.smod $(DEPSFILE) .echo_compile_mods
+	rm -f $(OBJS) $(OHAM) $(MODS) hamiltonian*.mod hamiltonian*.smod $(DEPSFILE) .echo_compile_mods .z2_flags
 	rm -f git.h .parse_parameters Hamiltonians_interface.h Hamiltonians_case.h Hamiltonians/Hamiltonian_*_read_write_parameters.F90
 
 clean: tidy

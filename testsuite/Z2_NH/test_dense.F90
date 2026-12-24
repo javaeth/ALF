@@ -68,8 +68,34 @@ program test_dense
   call check(status==dense_bad_input,'reject NaN input')
   call sparse_checks()
   call projector_checks()
+  call large_products()
   print *, 'dense projector checks passed'
 contains
+  subroutine large_products()
+    ! Above GNU's default external-BLAS threshold. Rotate p independent
+    ! two-site pairs. Two slices give (cos(2*angle))**p at the boundary.
+    integer, parameter :: p=40,n=2*p
+    real(dp), parameter :: angle=0.6_dp
+    real(dp) :: generator(n,n),slices(n,n,2),trial(n,p),green(n,n),logdet,ld
+    integer :: j,code
+    generator=0.d0
+    trial=0.d0
+    do j=1,p
+      trial(j,j)=1.d0
+      generator(j,j+p)=1.d0
+      generator(j+p,j)=-1.d0
+    enddo
+    call slice_exp(generator,angle,slices(:,:,1),code)
+    call check(code==0,'large exponential')
+    slices(:,:,2)=slices(:,:,1)
+    call project(slices,trial,1,logdet,green,code)
+    call check(code==0,'large projector')
+    call check(abs(logdet-p*log(cos(2*angle)))<1.d-11,'large overlap')
+    call check(abs(green(1,1+p)-cos(angle)*sin(angle)/cos(2*angle))<1.d-12,'large bra orientation')
+    call slice_logdet(trial,slices(:,:,1),trial,ld,code)
+    call check(code==0.and.abs(ld-p*log(cos(angle)))<1.d-11,'large local product')
+  end subroutine
+
   subroutine sparse_checks()
     ! Asymmetric periodic signs, both lattice degrees and dense fallback.
     integer, parameter :: n=16

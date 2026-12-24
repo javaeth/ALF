@@ -100,3 +100,13 @@ All 12 pairs matched in all four scalar files and both output checkpoints byte f
 ## CPU workers for both projector models
 
 With an OpenMP build, set `OMP_NUM_THREADS` per MPI rank. Z2 uses up to two workers to propagate the ket and bra independently. Z2_NH additionally builds independent slice exponentials on up to one worker per slice. The two propagations reuse that team. Set `OMP_WAIT_POLICY=PASSIVE` so idle workers can sleep and use single-threaded BLAS (for example `MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`). Use `OMP_NUM_THREADS=1` for serial replay. The proposal order, random draws, accept/reject decisions and ordered products stay sequential within each chain and projector half. The Z2_threads test compares all scalar files and both checkpoints at one and three workers.
+
+### BLAS and CPU instructions
+
+After `source ./configure.sh GNU noMPI`, GNU Fortran routes large real matrix products in the dense projector and bond kernels to the configured BLAS. The compiler retains its normal small-matrix path. Choose optimized BLAS at link or run time. Native instructions are opt-in because a binary built on a newer CPU may fail on older nodes.
+
+```bash
+make -j6 all Z2_ARCH_FLAGS="-march=native -mprefer-vector-width=512"
+```
+
+The example targets Melmac's x86 CPU. Omit `Z2_ARCH_FLAGS` for a portable build. For a GNU reference build using the original compiler matrix products, use `make -j6 all ALF_Z2_BLAS_FLAGS=`. Changing either option rebuilds both kernels. Use the same options on subsequent make invocations. Avoid unsafe floating-point flags. BLAS can change summation order and the last digits of an observable.

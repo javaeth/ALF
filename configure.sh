@@ -357,12 +357,15 @@ case $STAB in
   ;;
 esac
 
+# Limit automatic BLAS lowering to the two real projector kernels.
+export ALF_Z2_BLAS_FLAGS=""
 case $MACHINE in
   #GNU (as Hybrid code)
   GNU)
     F90OPTFLAGS="$GNUOPTFLAGS"
     F90USEFULFLAGS="$GNUUSEFULFLAGS"
     ALF_FC="$GNUCOMPILER"
+    export ALF_Z2_BLAS_FLAGS="-fexternal-blas -ffp-contract=off"
     LIB_BLAS_LAPACK="-llapack -lblas -fopenmp"
     if [ "${HDF5_ENABLED}" = "1" ]; then
       set_hdf5_flags gcc gfortran g++ || return 1

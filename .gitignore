@@ -18,4 +18,5 @@ __pycache__/
 testsuite/tests/
 .deps.mk
 Prog/.echo_compile_mods
+Prog/.z2_flags
 Prog/.parse_parameters
