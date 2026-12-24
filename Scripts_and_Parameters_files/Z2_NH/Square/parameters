@@ -7,7 +7,7 @@
 &VAR_Z2_NH
  Worldline=.true.,
  GaugeScreen=.true.,
- Ham_g=0.8d0, Ham_h=0.55d0, N_SUN=2, N_part=3,
+ Ham_h=0.55d0, N_SUN=2, N_part=3,
  Dtau=0.125d0, Theta=0.25d0, Projector=.true., Symm=.false.
 /
 &VAR_QMC

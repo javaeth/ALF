@@ -44,6 +44,9 @@ def check(root,lattice,fields):
     full = simulate(root/'full',params)
     one = params.replace('NBin=2','NBin=1')
     first = simulate(root/'first',one)
+    unit = simulate(root/'unit', one.replace('Ham_h=', 'Ham_g=1.d0, Ham_h='))
+    assert unit == first
+    assert (root/'unit/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
     last = simulate(root/'last',one,root/'first')
     assert full==[x+y for x,y in zip(first,last)]
     assert (root/'full/confout_0').read_bytes()==(root/'last/confout_0').read_bytes()
@@ -65,7 +68,7 @@ def check(root,lattice,fields):
     signs = (root/'static/confout_0').read_text().split()[-4*fields:]
     assert signs==signs[:fields]*4 and '-1' in signs
     assert 'Glob Acceptance' in (root/'static/info').read_text()
-    free = simulate(root/'free',one.replace('Ham_g=0.8d0','Ham_g=0.d0'))
+    free = simulate(root/'free',one.replace('Ham_h=', 'Ham_g=0.d0, Ham_h='))
     assert free[1]==[0.]
 
 

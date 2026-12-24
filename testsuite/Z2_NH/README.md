@@ -22,7 +22,7 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 |---|---|
 | Worldline | In `&VAR_Z2_NH`, use `.false.` for sequential flips only at positive h. The default `.true.` also enables whole-line flips and the full refresh. At h=0 only the nonlocal moves run and `.false.` is rejected. |
 | GaugeScreen | In `&VAR_Z2_NH`, the default `.true.` tests the local gauge factor before computing the fermion determinant. Use `.false.` to reproduce the original joint Metropolis rule. Independent of Worldline. |
-| Ham_g, Ham_h | Signed coefficient of each directed hop and nonnegative strength of the negative X term. |
+| Ham_g, Ham_h | Omit `Ham_g` for unit hopping. Set `Ham_h` to the nonnegative transverse field in hopping units. |
 | L1, L2 | Both ≥2. Length-two directions retain parallel links, each with its own pair of fields. |
 | N_part | Required particle count per spin between zero and N. The first N_part sites are doubly occupied in both trial states, with each link spin in +X. This fixes every Gauss eigenvalue to +1. |
 | Dtau, Theta | Positive step and projection length per side. Theta/Dtau must be integral. The total evolution is 2 Theta, with one midpoint measurement per sweep. |

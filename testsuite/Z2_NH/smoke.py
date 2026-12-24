@@ -74,6 +74,9 @@ def smoke(root, lattice):
     simulate(root/'frozen', local.replace('Ham_h=0.55d0','Ham_h=0.d0'),
              failure='Ham_h=0 requires Worldline')
     first = simulate(root/'first', one)
+    unit = simulate(root/'unit', one.replace('Ham_h=', 'Ham_g=1.d0, Ham_h='))
+    assert unit == first
+    assert (root/'unit/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
     assert (root/'grouped/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
     last = simulate(root/'last', one, root/'first')
     assert original == [a+b for a,b in zip(first,last)]
@@ -84,7 +87,7 @@ def smoke(root, lattice):
     assert static[2] == [0.]
     signs = (root/'static/confout_0').read_text().split()[-4*fields:]
     assert signs == signs[:fields]*4
-    free = simulate(root/'free', one.replace('Ham_g=0.8d0','Ham_g=0.d0'))
+    free = simulate(root/'free', one.replace('Ham_h=', 'Ham_g=0.d0, Ham_h='))
     assert free[1] == [0.]
     simulate(root/'bad_sign', one, root/'first', 'Expected real Ising signs', True)
     simulate(root/'bad_meta', one.replace('N_part=3','N_part=2'), root/'first', 'Incompatible checkpoint')

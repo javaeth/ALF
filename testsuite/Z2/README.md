@@ -24,7 +24,7 @@ cp Scripts_and_Parameters_files/Z2/Square/parameters Scripts_and_Parameters_file
 (cd "$run" && "$ALF_DIR/Prog/ALF.out")
 ```
 
-- In `&VAR_Z2`, set `Ham_g` to the signed hopping coefficient, `Ham_h` to a nonnegative field, and `N_part` to 1 through N per spin. Use `Projector=.true.`, `Symm=.false.`, `N_SUN=2` and integral positive `Theta/Dtau`. The two sides have Theta/Dtau slices each.
+- In `&VAR_Z2`, omit `Ham_g` for unit hopping. Set `Ham_h` to a nonnegative field and `N_part` to 1 through N per spin. Use `Projector=.true.`, `Symm=.false.`, `N_SUN=2` and integral positive `Theta/Dtau`. The two sides have Theta/Dtau slices each.
 - `Worldline=.true.` (default) visits each bond once before the local sweeps, proposing a complete line reversal with probability 1/2. With `.false.` only sequential flips run. At h=0 only constant histories are allowed, so worldlines are required. No independent full-history refresh is used in this Hamiltonian.
 - In `&VAR_QMC`, use `Sequential=.true.`, `Ltau=0`, `LOBS_ST=LOBS_EN=0` and disable the generic global moves, MALA, HMC and Langevin. `Propose_S0=.true.` uses the bare gauge heat bath to propose local flips. With `.false.` ALF tests the joint Metropolis ratio. Choose positive Nwrap for the ALF sequential passes. Set `LineQR` in `&VAR_Z2` to control worldline stabilization independently.
 - ALF measures at the midpoint on both passes. Ener, Kin and Trans are total energies, Density is per site. The info file reports effective local acceptance and global acceptance for attempted lines with accepted moves. Resume with confout_0 renamed to confin_0 and confout_z2.meta renamed to confin_z2.meta, preserving any .h5 extension and all MPI ranks.
