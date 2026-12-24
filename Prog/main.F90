@@ -172,7 +172,8 @@ Program Main
         Integer :: NSTM, NT, NT1, NVAR
         Integer :: I, nf, nf_eff, nst, n, n1, N_op, NBin_eff
         Integer :: tmp_Nt_sequential_start, tmp_Nt_sequential_end, tmp_N_Global_tau, tmp_N_Global_tau_MALA
-        Logical :: Toggle,  Toggle1
+        Logical :: Toggle,  Toggle1, dense
+        character(len=64) :: update_scheme
         Complex (Kind=Kind(0.d0)) :: Phase, Z, Z1
         Real    (Kind=Kind(0.d0)) :: ZERO = 10D-8
         Real    (Kind=Kind(0.d0)) :: Mc_step_weight
@@ -317,6 +318,7 @@ Program Main
         leap_frog_bulk = .false.
         Call ham%Ham_set()
         Call Validate_Ham_Variables()
+        dense = ham%dense_field_count() > 0
         If ( allocated(Calc_Fl) ) then
            if ( any(.not. Calc_Fl) ) call check_compatibility_reconstruct_greens_function()
         endif
@@ -376,6 +378,15 @@ Program Main
            enddo
         endif
         
+        if (dense) then
+           call set_N_Global_tau(0)
+           call set_N_Global_tau_MALA(0)
+           call set_LOBS_ST(Thtrot)
+           call set_LOBS_EN(Thtrot)
+           call nsigma%make(ham%dense_field_count(), Ltrot)
+           nsigma%t = 1
+           nsigma%flip_protocol = 1
+        else
         Call set_default_values_measuring_interval(Thtrot, Ltrot, Projector)
 
         If ( .not. ( get_Global_tau_moves() .or. get_Global_tau_MALA_moves() ) )  then
@@ -403,6 +414,8 @@ Program Main
            nsigma%flip_protocol(n)  = OP_V(n,1)%flip_protocol
         Enddo
            
+        endif
+
         File_seeds="seeds"
         Call Set_Random_number_Generator(File_seeds,Seed_in)
         !Write(6,*) Seed_in
@@ -414,7 +427,7 @@ Program Main
         else
            Call nsigma%in(Group_Comm)
         endif
-        Call Hop_mod_init
+        if (.not.dense) Call Hop_mod_init
 
         IF (ABS(get_CPU_MAX()) > Zero ) call set_NBin(10000000)
         If (get_N_Global_tau() > 0 .or. get_N_Global_tau_MALA() > 0 .or. get_Sequential_MALA() ) then
@@ -449,6 +462,13 @@ Program Main
         Call control_init(Group_Comm)
         Call ham%Alloc_obs(get_Ltau())
 
+        allocate(GR(Ndim,Ndim,N_FL))
+        if (dense) then
+           call lock_QMC_runtime_settings()
+           call ham%dense_start()
+           update_scheme = 'Dense projector'
+           Phase = cmplx(1.d0, 0.d0, kind(0.d0))
+        else
         If ( mod(Ltrot,get_Nwrap()) == 0  ) then
            Nstm = Ltrot/get_Nwrap()
         else
@@ -638,7 +658,7 @@ Program Main
 #endif
         
         !Call Test_Hamiltonian
-        Allocate ( Test(Ndim,Ndim), GR(NDIM,NDIM,N_FL), GR_Tilde(NDIM,NDIM,N_FL)  )
+        Allocate ( Test(Ndim,Ndim), GR_Tilde(NDIM,NDIM,N_FL)  )
         ALLOCATE(udvl(N_FL_eff), udvr(N_FL_eff), udvst(NSTM, N_FL_eff))
         do nf_eff = 1, N_FL_eff
            nf=Calc_Fl_map(nf_eff)
@@ -689,6 +709,9 @@ Program Main
 
 
 
+        update_scheme = Langevin_HMC%get_Update_scheme()
+        endif
+
         Call Control_init(Group_Comm)
 
         DO  NBC = 1, get_NBin()
@@ -703,6 +726,11 @@ Program Main
 #endif
 
            DO NSW = 1, get_NSweep()
+              if (dense) then
+                 call ham%dense_sweep(GR)
+                 call ham%Obser(GR, Phase, Thtrot, 1.d0)
+                 cycle
+              endif
 
 #if defined(TEMPERING) && !defined(PARALLEL_PARAMS)
               IF (MOD(NSW,get_N_Tempering_frequency()) == 0) then
@@ -1011,6 +1039,7 @@ Program Main
         Enddo
 
         ! Deallocate things
+        if (.not.dense) then
         DO nf_eff = 1, N_FL_eff
            CALL udvl(nf_eff)%dealloc
            CALL udvr(nf_eff)%dealloc
@@ -1018,14 +1047,15 @@ Program Main
               CALL udvst(n,nf_eff)%dealloc
            ENDDO
         ENDDO
+        deallocate(udvl, udvr, udvst, TEST, Stab_nt, GR_Tilde)
+        endif
         if (Projector) then
            DO nf = 1, N_FL
               CALL WF_clear(WF_R(nf))
               CALL WF_clear(WF_L(nf))
            ENDDO
         endif
-        DEALLOCATE(udvl, udvr, udvst)
-        DEALLOCATE(GR, TEST, Stab_nt,GR_Tilde)
+        deallocate(GR)
         if (Projector) DEALLOCATE(WF_R, WF_L)
         If (get_N_Global_tau() > 0 .or. get_N_Global_tau_MALA() > 0 .or. get_Sequential_MALA()) then
            Call Wrapgr_dealloc
@@ -1045,7 +1075,7 @@ Program Main
         call deallocate_all_shared_memory
 #endif
 
-        Call Control_Print(Group_Comm, Langevin_HMC%get_Update_scheme(), get_Global_MALA_moves(), &
+        Call Control_Print(Group_Comm, update_scheme, get_Global_MALA_moves(), &
              &              get_Sequential_MALA(), get_Global_tau_MALA_moves())
 
 #if defined(MPI)
@@ -1061,8 +1091,10 @@ Program Main
         endif
 #endif
         
-        Call Langevin_HMC%clean()
-        Call Metropolis_Langevin%clean()
+        if (.not.dense) then
+           Call Langevin_HMC%clean()
+           Call Metropolis_Langevin%clean()
+        endif
         deallocate(Calc_Fl_map,Phase_array)
 
          ! Delete the file RUNNING since the simulation finished successfully

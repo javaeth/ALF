@@ -152,6 +152,11 @@
       
       type ham_base
       contains
+        ! A positive field count selects full-slice projector sampling.
+        ! No ordinary Op_V metadata or Hermitian factorization is used.
+        procedure, nopass :: dense_field_count => dense_field_count_base
+        procedure, nopass :: dense_start => dense_start_base
+        procedure, nopass :: dense_sweep => dense_sweep_base
         procedure, nopass :: ham_set => ham_set_base
         procedure, nopass :: Alloc_obs => Alloc_obs_base
         procedure, nopass :: Obser => Obser_base
@@ -225,6 +230,22 @@
 !!$      end interface
       
     contains
+
+    integer function dense_field_count_base()
+      dense_field_count_base = 0
+    end function
+
+    subroutine dense_start_base()
+      write(error_unit,*) 'Missing dense projector initialization'
+      call Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+    end subroutine
+
+    subroutine dense_sweep_base(GR)
+      complex(kind(0.d0)), intent(out) :: GR(:,:,:)
+      GR = 0.d0
+      write(error_unit,*) 'Missing dense projector sweep'
+      call Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+    end subroutine
 
     subroutine Alloc_Ham(ham_name)
        Implicit none
@@ -1152,6 +1173,14 @@
             write(error_unit, '(A,I0)') 'Ham_set error: WF_R has wrong size: ', size(WF_R)
             write(error_unit, '(A,I0)') 'Expected size(WF_R) = N_FL = ', N_FL
             CALL Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
+         endif
+      endif
+
+      if (ham%dense_field_count() > 0) then
+         if (.not.Projector .or. Symm .or. N_FL /= 1 .or. N_SUN /= 2 .or. &
+              size(Op_T,1) /= 0 .or. size(Op_V,1) /= 0) then
+            write(error_unit,*) 'Dense projector needs two identical colors, one flavor, Symm=F and empty Op_T/Op_V'
+            call Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
          endif
       endif
 
