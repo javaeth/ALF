@@ -1,0 +1,77 @@
+"""Integration test for the serial text build of ALF."""
+import math
+from pathlib import Path
+import re
+import shutil
+import subprocess
+from tempfile import TemporaryDirectory
+
+ROOT = Path(__file__).resolve().parents[2]
+INPUTS = ROOT / 'Scripts_and_Parameters_files'
+NAMES = ['Ener', 'Kin', 'Trans', 'Density']
+
+
+def scalar(path):
+    results = []
+    for line in path.read_text().splitlines():
+        count, value, imag, sign = re.split(r'[(),\s]+', line.strip())
+        assert int(count) == 2 and float(imag) == 0 and float(sign) == 1
+        assert math.isfinite(float(value))
+        results.append(float(value))
+    return results
+
+
+def simulate(run, params, restart=None, failure=None, corrupt=False):
+    run.mkdir()
+    (run/'parameters').write_text(params)
+    shutil.copy(INPUTS/'Start/seeds', run)
+    if restart:
+        for name in ['0', 'z2.meta']:
+            shutil.copy(restart/f'confout_{name}', run/f'confin_{name}')
+    if corrupt:
+        path = run/'confin_0'
+        lines = path.read_text().splitlines()
+        lines[-1] = '0'
+        path.write_text('\n'.join(lines)+'\n')
+    proc = subprocess.run([ROOT/'Prog/ALF.out'], cwd=run, text=True,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=90)
+    if failure:
+        assert failure in proc.stdout and not (run/'Ener_scal').exists(), proc.stdout
+        return
+    assert proc.returncode == 0 and not (run/'RUNNING').exists(), proc.stdout
+    a = [scalar(run/f'{s}_scal') for s in NAMES]
+    assert all(len(v) == int(re.search(r'NBin=(\d+)', params)[1]) for v in a)
+    for total, kin, trans, density in zip(*a):
+        assert abs(total-kin-trans) < 1e-10
+        assert abs(density-2/3) < 1e-11
+    return a
+
+
+def smoke(root, lattice):
+    params = (INPUTS/'Z2_NH'/lattice/'parameters').read_text()
+    original = simulate(root/'full', params)
+    one = params.replace('NBin=2', 'NBin=1')
+    first = simulate(root/'first', one)
+    last = simulate(root/'last', one, root/'first')
+    assert original == [a+b for a,b in zip(first,last)]
+    assert (root/'full/confout_0').read_bytes() == (root/'last/confout_0').read_bytes()
+    fields = 36 if lattice == 'Square' else 54
+    assert (root/'full/confout_z2.meta').read_text().split()[-2:] == [str(fields),'4']
+    static = simulate(root/'static', one.replace('Ham_h=0.55d0','Ham_h=0.d0'))
+    assert static[2] == [0.]
+    signs = (root/'static/confout_0').read_text().split()[-4*fields:]
+    assert signs == signs[:fields]*4
+    free = simulate(root/'free', one.replace('Ham_g=0.8d0','Ham_g=0.d0'))
+    assert free[1] == [0.]
+    simulate(root/'bad_sign', one, root/'first', 'Expected real Ising signs', True)
+    simulate(root/'bad_meta', one.replace('N_part=3','N_part=2'), root/'first', 'Incompatible checkpoint')
+    for key, old, new in [('Ham_h','0.55d0','-1.d0'), ('Projector','.true.','.false.'),
+                          ('Theta','0.25d0','0.24d0'), ('Ltau','0','1'), ('Nwrap','1','2')]:
+        simulate(root/key, one.replace(f'{key}={old}',f'{key}={new}'), failure='Z2_NH:')
+    print(lattice, 'integrated projector and restart passed')
+
+
+if __name__ == '__main__':
+    for lattice in ['Square','Triangular']:
+        with TemporaryDirectory() as tmp:
+            smoke(Path(tmp), lattice)
