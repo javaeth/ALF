@@ -37,7 +37,9 @@ For positive h each sweep caches slice exponentials, QR-stabilized left suffixes
 
 A sign reversal at every time slice of one directed bond preserves all adjacent-time products. The +X trial boundaries give equal amplitudes to either sign. For this Hamiltonian the log weight ratio is twice the difference in log absolute Slater determinants. The line scan still tests one proposal at a time against the last accepted configuration, including at h=0. No proposal is skipped based on a surrogate ratio.
 
-For every attempted line, [the sampler](../../Prog/Z2_NH_sampling_mod.F90) calls `evaluate_history` on the entire proposed history. It assembles all kinetic matrices, computes the same full `slice_exp` as the local sweep, and calls `project` with QR after every slice. The current determinant comes from the same projector, either after the local sweep or from the last accepted history. The calculation uses every occupied orbital and retains every triangular determinant scale. The full midpoint Green function and weight are installed together on acceptance.
+For every attempted line, [the sampler](../../Prog/Z2_NH_sampling_mod.F90) calls `evaluate_history` on the entire proposed history. It assembles all kinetic matrices, computes the same full `slice_exp` as the local sweep, and calls `project` with QR after every slice by default. The current determinant comes from the same projector, either after the local sweep or from the last accepted history. The calculation uses every occupied orbital and retains every triangular determinant scale. The full midpoint Green function and weight are installed together on acceptance.
+
+Set `LineQR=4` in `&VAR_Z2_NH` to request four-slice blocks for lines. The default is 1. Both sides of the Metropolis ratio use the same interval. After any accepted grouped lines the sampler rebuilds the measurement and refresh weight with per-slice QR. Local sweeps retain `Nwrap=1`. See [the condition bound and CPU settings](../Z2/README.md#worldline-qr-interval) and the effective interval in `info`.
 
 For a symmetric proposal from x to y, write D for the one-color determinant. Both the proposal probability and the gauge factor cancel. Use
 
@@ -206,7 +208,7 @@ One 6×6 triangular example gave degree 12 before the flip and 11 after, each fo
 
 ## Historical whole-line timings on Melmac
 
-The following data describe the retired sparse line evaluator. Commit `2e63d2c2` removed it. Use the full-history comparisons in the [current validation notes](../Z2/README.md#whole-line-replay) for current costs.
+The following data describe the retired sparse line evaluator. Commit `2e63d2c2` removed it. Use the full-history comparisons in the [current validation notes](../Z2/README.md#whole-line-replay) for single-thread reference costs.
 
 Baseline 0c04fdab, sparse scan b85a83b2, tests 7dd50187. Both GNU serial builds passed 45/45 tests. The new tests compare both orientations of every bond on periodic 2×2 square and triangular lattices with independent parallel links over 34 slices, then bracket a static whole-line threshold with injected draws.
 

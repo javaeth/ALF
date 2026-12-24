@@ -71,12 +71,13 @@ contains
     status=0
   end subroutine gauge_log_weight
 
-  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,logfermion)
+  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,logfermion,qr_interval)
     integer, intent(in) :: z(:,:),bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
     real(dp), intent(out) :: logW,G(:,:)
     real(dp), optional, intent(out) :: relative
     integer, intent(out) :: status
+    integer, optional, intent(in) :: qr_interval
     real(dp), optional, intent(out) :: logfermion
     real(dp), allocatable, optional, intent(out) :: slices(:,:,:)
     real(dp), allocatable :: K(:,:),B(:,:,:)
@@ -105,7 +106,7 @@ contains
       status=err(t)
       if (status/=0) return
     enddo
-    call project(B,P,nt/2,logdet,G,status)
+    call project(B,P,nt/2,logdet,G,status,qr_interval)
     if (status/=0) return
     logW=loggauge+2._dp*logdet
     ! Remove the extensive field-independent term before subtracting log weights.
@@ -128,7 +129,7 @@ contains
 
   ! Optional injected open-unit draws make proposal sequences reproducible in tests.
   ! All sampler state is explicit; production RNG and counters remain owned by ALF.
-  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,worldline,gauge_screen)
+  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,worldline,gauge_screen,line_qr)
     integer, intent(inout) :: z(:,:)
     integer, intent(in) :: bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
@@ -136,14 +137,20 @@ contains
     integer, intent(out) :: status
     procedure(uniform_draw), optional :: uniform
     logical, optional, intent(in) :: worldline,gauge_screen
+    integer, optional, intent(in) :: line_qr
     integer, allocatable :: candidate(:,:)
     real(dp), allocatable :: candidateG(:,:),slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:)
-    integer :: a,t,nt,n,particles,code,delta_kinks
+    integer :: a,t,nt,n,particles,code,delta_kinks,interval
     real(dp) :: u,newlog,old_relative,new_relative
     real(dp) :: old_fermion
     real(dp) :: scale,current,trial,loggauge,links
     real(dp) :: logtanh,gate,logu
-    logical :: accepted,screen
+    logical :: accepted,screen,changed
+    interval=1
+    if (present(line_qr)) interval=line_qr
+    status=2
+    if (interval<1) return
+    changed=.false.
     screen=.true.
     if (present(gauge_screen)) screen=gauge_screen
     ! Recompute old state; reject malformed/zero-weight restarts before any move.
@@ -244,11 +251,17 @@ contains
       old_relative=links+old_fermion
       deallocate(left,right,K,proposed)
     end if
-    deallocate(slices)
     ! Both nonlocal proposals are disabled in sequential-only mode.
     if (present(worldline)) then
       if (.not.worldline) return
     endif
+    ! Use the same QR schedule for both sides of each line ratio.
+    if (interval>1) then
+      call project(slices,P,size(z,2)/2,trial,candidateG,status,interval)
+      if (status/=0) return
+      old_fermion=2._dp*trial
+    endif
+    deallocate(slices)
     do a=1,size(z,1)
       call draw(u)
       if (status/=0) return
@@ -257,6 +270,11 @@ contains
       call attempt(whole_line=.true.)
       if (status/=0) return
     end do
+    ! Keep the refresh ratio and measurement on the per-slice schedule.
+    if (interval>1.and.changed) then
+      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative)
+      if (status/=0) return
+    endif
     ! Independent refresh is symmetric and connects around determinant-zero sets.
     call draw(u)
     if (status/=0 .or. u>=0.5_dp) return
@@ -294,9 +312,9 @@ contains
       real(dp) :: new_fermion
       integer :: candidate_status
       ! Rebuild every proposed history with the same slice_exp and project
-      ! used at initialization and measurement. Never switch evaluators.
+      ! used at initialization. Only the line stabilization interval differs.
       call evaluate_history(candidate,bonds,coupling,h,dt,P,newlog,candidateG,candidate_status, &
-                            new_relative,logfermion=new_fermion)
+                            new_relative,logfermion=new_fermion,qr_interval=merge(interval,1,whole_line))
       if (candidate_status/=0 .and. candidate_status/=1) then
         status=candidate_status
         return
@@ -315,6 +333,7 @@ contains
       end if
       call Control_upgrade(accepted)
       if (accepted) then
+        if (whole_line) changed=.true.
         z=candidate; logW=newlog; G=candidateG
         old_relative=new_relative
         old_fermion=new_fermion

@@ -1,7 +1,7 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
 ! Determinant of the same ordered two-site operators as ALF's Ising update.
 module Z2_bond_mod
-  use Dense_projector_mod, only: projector_threads, thin_qr,overlap_logdet,dense_nonfinite
+  use Dense_projector_mod, only: projector_threads, thin_qr,overlap_logdet,dense_nonfinite,dense_bad_input
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   implicit none
   private
@@ -15,14 +15,19 @@ contains
     accept_line=log(u)<min(0._dp,2._dp*(proposed-current))
   end function
 
-  subroutine bond_logdet(bonds,z,step,P,value,status)
+  subroutine bond_logdet(bonds,z,step,P,value,status,qr_interval)
     integer, intent(in) :: bonds(:,:),z(:,:)
     real(dp), intent(in) :: step,P(:,:)
     real(dp), intent(out) :: value
     integer, intent(out) :: status
+    integer, optional, intent(in) :: qr_interval
     real(dp), allocatable :: orbitals(:,:),q(:,:,:),tmp(:)
     real(dp) :: c,s,w,scale(2)
-    integer :: m,n,np,side,k,t,b,i,j,first,last,stride,err(2)
+    integer :: m,n,np,side,k,t,b,i,j,first,last,stride,err(2),block_size
+    block_size=1
+    if (present(qr_interval)) block_size=qr_interval
+    status=dense_bad_input
+    if (block_size<1.or.size(z,2)<2.or.mod(size(z,2),2)/=0) return
     n=size(P,1); np=size(P,2); m=size(z,2)/2
     ! On its endpoints the exchange matrix J obeys J**2=I, so
     ! exp(-step*z*J) = cosh(step)*I - z*sinh(step)*J exactly.
@@ -46,7 +51,8 @@ contains
           orbitals(:,i)=c*tmp+w*orbitals(:,j)
           orbitals(:,j)=w*tmp+c*orbitals(:,j)
         enddo
-        ! Stabilize every slice independently of the local sweep's Nwrap.
+        ! Flush any shorter final block before forming the overlap.
+        if (k<m.and.mod(k,block_size)/=0) cycle
         ! No columns are discarded. Keep every triangular determinant.
         q(:,:,side)=transpose(orbitals)
         call thin_qr(q(:,:,side),scale(side),err(side))

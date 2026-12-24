@@ -18,7 +18,7 @@ CHAINS, WARM, BINS, SWEEPS, BLOCK = 4, 20, 240, 20, 10
 
 
 def chain(task):
-    root, name, number = task
+    root, name, number, line_qr = task
     geom, p, g, h, dt, theta = CASES[name]
     run = root / f'{name}-{number}'
     run.mkdir()
@@ -31,7 +31,7 @@ def chain(task):
  Model='Z2_NH', Lattice_type='{geom}', L1=2, L2=2
 /
 &VAR_Z2_NH
- Ham_g={g}, Ham_h={h}, N_part={p}, Dtau={dt}, Theta={theta}, Projector=.true.
+ LineQR={line_qr}, Ham_g={g}, Ham_h={h}, N_part={p}, Dtau={dt}, Theta={theta}, Projector=.true.
 /
 &VAR_QMC
  Nwrap=1, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0
@@ -70,6 +70,7 @@ def report(name, data, target):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('directory', type=Path, help='new output directory')
+    parser.add_argument('--line-qr', type=int, default=1)
     args = parser.parse_args()
     # Independently reproducible with reference.py --all and pair_reference.py.
     targets = {'static': [-.5364876595330728, -.5364876595330728, 0.],
@@ -78,6 +79,6 @@ if __name__ == '__main__':
                'triangle': [-13.793972696580294, -.6610722346266326, -13.132900461953662]}
     args.directory.mkdir()
     with ThreadPoolExecutor(max_workers=8) as pool:
-        results = list(pool.map(chain, [(args.directory, case, i) for case in CASES for i in range(CHAINS)]))
+        results = list(pool.map(chain, [(args.directory, case, i, args.line_qr) for case in CASES for i in range(CHAINS)]))
     for j, case in enumerate(CASES):
         report(case, np.array(results[j*CHAINS:(j+1)*CHAINS]), targets[case])

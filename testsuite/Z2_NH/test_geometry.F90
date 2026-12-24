@@ -2,7 +2,7 @@
 program test_geometry
   use Lattices_v3, only: Lattice,Unit_cell,Clear_Lattice
   use Predefined_Lattices, only: Predefined_Latt
-  use Z2_NH_model_mod, only: make_bonds,assemble_kinetic,incident_fields,make_trial
+  use Z2_NH_model_mod, only: line_qr_interval,make_bonds,assemble_kinetic,incident_fields,make_trial
   implicit none
   integer, parameter :: dp=kind(0.d0)
   integer, parameter :: lengths(2,4)=reshape([2,2,2,3,3,3,3,4],[2,4])
@@ -28,6 +28,11 @@ program test_geometry
       call check(unit%Norb==1 .and. unit%N_coord==ndir,'unit cell')
       call make_bonds(latt,ndir,bonds,status,invlist(:,1))
       call check(status==0,'bond construction')
+      call check(line_qr_interval(bonds,n,0.d0,.true.,64,7)==7,'short half')
+      call check(line_qr_interval(bonds,n,-0.1d0,.true.,100,100)==merge(14,9,ndir==2),'degree bound')
+      call check(line_qr_interval(bonds,n,0.1d0,.false.,4,17)==4,'safe ordered bonds')
+      call check(line_qr_interval(bonds,n,-1.d0,.false.,64,100)==1,'ordered bond growth')
+      call check(line_qr_interval(bonds,n,1.d0,.true.,64,100)==1,'directed growth')
       call check(size(bonds,1)==2 .and. size(bonds,2)==nb,'bond count')
       call check(all(bonds(1,:)/=bonds(2,:)),'no self links')
       do i=1,n

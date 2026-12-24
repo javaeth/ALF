@@ -58,6 +58,10 @@ def smoke(root, lattice):
             lines = (root/'full'/f'{name}_scalJ').read_text().splitlines()
             assert abs(float(lines[2].split()[1])-sum(bins)/len(bins)) < 1e-10
     one = params.replace('NBin=2', 'NBin=1')
+    grouped = one.replace('Worldline=.true.', 'Worldline=.true., LineQR=16')
+    simulate(root/'grouped', grouped)
+    assert 'LineQR requested and effective 16 2' in ' '.join((root/'grouped/info').read_text().split())
+    simulate(root/'bad_qr', grouped.replace('LineQR=16','LineQR=0'), failure='LineQR must be positive')
     local = one.replace('Worldline=.true.', 'Worldline=.false.')
     simulate(root/'local', local)
     assert 'Worldline and refresh enabled F' in ' '.join((root/'local/info').read_text().split())
@@ -70,6 +74,7 @@ def smoke(root, lattice):
     simulate(root/'frozen', local.replace('Ham_h=0.55d0','Ham_h=0.d0'),
              failure='Ham_h=0 requires Worldline')
     first = simulate(root/'first', one)
+    assert (root/'grouped/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
     last = simulate(root/'last', one, root/'first')
     assert original == [a+b for a,b in zip(first,last)]
     assert (root/'full/confout_0').read_bytes() == (root/'last/confout_0').read_bytes()

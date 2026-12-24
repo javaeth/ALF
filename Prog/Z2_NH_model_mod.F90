@@ -5,8 +5,52 @@ module Z2_NH_model_mod
   implicit none
   private
   integer, parameter :: dp = kind(0.d0)
+  public :: line_qr_interval
   public :: make_bonds, make_trial, assemble_kinetic, incident_fields, measure_midpoint
 contains
+  ! Choose a single interval before sampling. The condition-number bound
+  ! uses only the geometry and |g dt|, never the history or acceptance draw.
+  integer function line_qr_interval(bonds,n,step,directed,requested,half) result(interval)
+    integer, intent(in) :: bonds(:,:),n,requested,half
+    real(dp), intent(in) :: step
+    logical, intent(in) :: directed
+    real(dp), parameter :: limit=log(1.e5_dp)
+    real(dp) :: growth,c,s,x,y,rows(n)
+    integer :: b,i,j,side,stride,degree(n)
+    interval=1
+    if (requested<=1.or.half<=1.or.abs(step)>=limit) return
+    if (directed) then
+      ! Both row and column sums of |dt K| are at most degree*|step|.
+      ! Bound the norms of the exponential and its inverse separately.
+      degree=0
+      do b=1,size(bonds,2)
+        i=bonds(1,b); j=bonds(2,b)
+        degree(i)=degree(i)+1
+        degree(j)=degree(j)+1
+      enddo
+      growth=2._dp*abs(step)*real(maxval(degree),dp)
+    else
+      ! A product M of absolute two-site factors dominates |B| entrywise.
+      ! Its transpose dominates |inv(B)|. Thus cond_2(B) <= ||M||_1 ||M||_inf.
+      c=cosh(step); s=abs(sinh(step))
+      growth=0._dp
+      do side=1,2
+        stride=merge(1,-1,side==1)
+        rows=1._dp
+        do b=merge(1,size(bonds,2),side==1),merge(size(bonds,2),1,side==1),stride
+          i=bonds(1,b); j=bonds(2,b)
+          x=rows(i); y=rows(j)
+          rows(i)=c*x+s*y
+          rows(j)=s*x+c*y
+          if (max(rows(i),rows(j))>1.e5_dp) return
+        enddo
+        growth=growth+log(maxval(rows))
+      enddo
+    endif
+    interval=min(requested,half)
+    if (growth*real(interval,dp)>limit) interval=max(1,int(limit/growth))
+  end function
+
   ! One orbital: ALF's matrix and cell indices coincide. Preserve parallel links.
   subroutine make_bonds(Latt, ndir, bonds, status, site_map)
     type(Lattice), intent(in) :: Latt

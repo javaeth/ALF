@@ -26,7 +26,7 @@ cp Scripts_and_Parameters_files/Z2/Square/parameters Scripts_and_Parameters_file
 
 - In `&VAR_Z2`, set `Ham_g` to the signed hopping coefficient, `Ham_h` to a nonnegative field, and `N_part` to 1 through N per spin. Use `Projector=.true.`, `Symm=.false.`, `N_SUN=2` and integral positive `Theta/Dtau`. The two sides have Theta/Dtau slices each.
 - `Worldline=.true.` (default) visits each bond once before the local sweeps, proposing a complete line reversal with probability 1/2. With `.false.` only sequential flips run. At h=0 only constant histories are allowed, so worldlines are required. No independent full-history refresh is used in this Hamiltonian.
-- In `&VAR_QMC`, use `Sequential=.true.`, `Ltau=0`, `LOBS_ST=LOBS_EN=0` and disable the generic global moves, MALA, HMC and Langevin. `Propose_S0=.true.` uses the bare gauge heat bath to propose local flips. With `.false.` ALF tests the joint Metropolis ratio. Choose positive Nwrap for the ALF sequential passes. Worldline determinants always use QR after every slice.
+- In `&VAR_QMC`, use `Sequential=.true.`, `Ltau=0`, `LOBS_ST=LOBS_EN=0` and disable the generic global moves, MALA, HMC and Langevin. `Propose_S0=.true.` uses the bare gauge heat bath to propose local flips. With `.false.` ALF tests the joint Metropolis ratio. Choose positive Nwrap for the ALF sequential passes. Set `LineQR` in `&VAR_Z2` to control worldline stabilization independently.
 - ALF measures at the midpoint on both passes. Ener, Kin and Trans are total energies, Density is per site. The info file reports effective local acceptance and global acceptance for attempted lines with accepted moves. Resume with confout_0 renamed to confin_0 and confout_z2.meta renamed to confin_z2.meta, preserving any .h5 extension and all MPI ranks.
 
 ## Transfer and updates
@@ -35,7 +35,7 @@ ALF applies the two-site Ising operators in increasing bond order in the ket. Ea
 
 A whole line preserves all temporal products. The [line calculation](../../Prog/Z2_bond_mod.F90) applies the two-row transformations directly to occupied orbitals, saves triangular determinant scales at QR factorizations and evaluates the midpoint overlap by LU. Each decision uses twice the change of log absolute determinant and updates the history immediately. ALF rebuilds its left stack and time-zero Green function once if any lines changed, then performs both standard sequential passes with rank-two updates.
 
-On the two endpoints the hopping matrix J exchanges the sites, so J²=I. Hence exp(−a Z J)=cosh(a)I−Z sinh(a)J for a=g Dtau. This identity includes every power of the hopping. The line evaluator retains every orbital, stabilizes both sides after every slice and accumulates every log |det R|. It uses no acceptance cutoff or separate expansion. The ordered bond splitting, finite projection length and floating-point precision still apply.
+On the two endpoints the hopping matrix J exchanges the sites, so J²=I. Hence exp(−a Z J)=cosh(a)I−Z sinh(a)J for a=g Dtau. This identity includes every power of the hopping. The line evaluator retains every orbital, stabilizes both sides at the configured interval and midpoint and accumulates every log |det R|. It uses no acceptance cutoff or separate expansion. The ordered bond splitting, finite projection length and floating-point precision still apply.
 
 For a symmetric line reversal x → y the Metropolis test is log(u) < min(0, 2(log |D(y)| − log |D(x)|)), where D is the full one-color overlap determinant. With equal proposal probabilities in either direction and identical gauge weights, the forward and reverse probability fluxes agree. Each accepted configuration supplies the current determinant for the next decision.
 
@@ -65,7 +65,7 @@ At h=0.01, Theta=2 and Dtau=0.125, two 600-sweep runs per geometry and mode star
 
 ## Historical short Melmac profiles
 
-These timings predate the change to QR after every worldline slice in `95ca49bf`. The previous Nwrap speedups included changes to worldline stabilization. Nwrap now controls only the local sweep. See [whole-line replay](#whole-line-replay) for the current costs.
+These timings predate the change to QR after every worldline slice in `95ca49bf`. The previous Nwrap speedups included changes to worldline stabilization. Nwrap now controls only the local sweep. See [whole-line replay](#whole-line-replay) for the single-thread reference costs.
 
 Single-threaded GNU with sequential MKL, g=0.8, h=0.05, Dtau=0.125, Theta=2, half filling, Propose_S0 enabled. CPU seconds per sweep for matched gauge-only initial histories. The timings cover 1–10 sweeps without warm-up. QR percentages are fractions of the entire Nwrap=4 sweep with lines, included in the line percentage.
 
@@ -110,3 +110,28 @@ make -j6 all Z2_ARCH_FLAGS="-march=native -mprefer-vector-width=512"
 ```
 
 The example targets Melmac's x86 CPU. Omit `Z2_ARCH_FLAGS` for a portable build. For a GNU reference build using the original compiler matrix products, use `make -j6 all ALF_Z2_BLAS_FLAGS=`. Changing either option rebuilds both kernels. Use the same options on subsequent make invocations. Avoid unsafe floating-point flags. BLAS can change summation order and the last digits of an observable.
+
+### Worldline QR interval
+
+`LineQR` is a positive integer in `&VAR_Z2` or `&VAR_Z2_NH`. Its default of 1 keeps per-slice stabilization. For the 32-slice Melmac replays we used `Worldline=.true., LineQR=8` for Z2 and `Worldline=.true., LineQR=4` for Z2_NH. Set `OMP_NUM_THREADS=2` or `32` respectively, subject to your CPU allocation. Keep BLAS single-threaded. Check `LineQR requested and effective` in `info`.
+
+All ordered factors act on every occupied column. Each half ends with QR even if the last block is short. For a block acting on Q, the product of the triangular factors from per-slice QR has the same absolute determinant as the triangular factor from a single QR at the block end. Each block contributes its entire log absolute determinant. The proposal sequence, temporal weights, and local stabilization schedule are unchanged.
+
+At setup, [line_qr_interval](../../Prog/Z2_NH_model_mod.F90) caps the interval at the half-length and bounds the condition number of each multi-slice product by 100,000 in exact arithmetic. For Z2_NH a single-slice bound is exp(2 d |g Dtau|), where d is the maximum degree counting parallel edges. For Z2 the ordered product M of entrywise absolute bond factors bounds the absolute forward propagator, and its transpose bounds the absolute inverse. The product of its maximum row and column sums bounds the 2-norm condition number. The k-slice bound is the single-slice bound raised to k. If two slices exceed the limit, use one. The cap is a numerical precaution chosen before sampling. It does not bound the conditioning of the midpoint overlap, and floating-point differences can affect decisions near a threshold.
+
+### Melmac validation of the CPU changes
+
+Each step was compared to its predecessor on six geometries per model with fixed inputs and sequential MKL. The parallel step matched the four scalar and two checkpoint files byte for byte. GNU BLAS lowering with native vectorization preserved both checkpoints and changed scalar values by at most 8.53e-14. The grouped QR runs and separately the default interval matched the BLAS step byte for byte. Two-sweep checks at Theta=8 on both 6×6 lattices also matched between intervals.
+
+For square 16×16, half filling, g=0.8, h=0.05, Dtau=0.125 and Theta=2 per side, the grouped runs took 1.15 seconds per sweep for Z2 and 8.48 for Z2_NH. These are single-sweep wall times with the thread counts above. The corresponding historical serial times were 7.59 and 90.29 seconds. They measure latency, not CPU cost or independent samples per second.
+
+To repeat the small-system comparisons with a serial text build and single-threaded BLAS, use fresh directories.
+
+```bash
+export OMP_NUM_THREADS=1
+python3 testsuite/Z2/check_chains.py short-qr --line-qr 8
+python3 testsuite/Z2/check_chains.py long-qr --line-qr 8 --long
+python3 testsuite/Z2_NH/chains.py nh-qr --line-qr 4
+```
+
+All 56 chains reproduced the earlier scalars and checkpoints. The largest energy-component discrepancies from the finite-step references were 1.65 standard errors for Z2 and 1.48 for Z2_NH, rounded up. CTest also checks intervals 1 through 8 against ordered determinants and acceptance thresholds, including partial blocks, plus a separate nearly singular overlap test.

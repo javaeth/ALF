@@ -49,6 +49,11 @@ def check(root,lattice,fields):
     assert (root/'full/confout_0').read_bytes()==(root/'last/confout_0').read_bytes()
     meta = (root/'full/confout_z2.meta').read_text().split()
     assert meta==['Z2_H_v1',lattice.upper(),'3','3','3',str(fields),'4']
+    grouped = one.replace('Worldline=.true.', 'Worldline=.true., LineQR=16')
+    simulate(root/'grouped', grouped)
+    assert (root/'grouped/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
+    assert 'LineQR requested and effective 16 2' in ' '.join((root/'grouped/info').read_text().split())
+    simulate(root/'bad_qr', grouped.replace('LineQR=16','LineQR=0'), error='LineQR must be positive')
     local = one.replace('Worldline=.true.','Worldline=.false.')
     simulate(root/'local',local)
     assert 'Glob Acceptance' not in (root/'local/info').read_text()

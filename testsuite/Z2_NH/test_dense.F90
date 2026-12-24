@@ -206,13 +206,32 @@ contains
     end do
     call project(long_slices,trial,200,logdet,green,code)
     call check(code==0,'long diagonal status')
+    call project(long_slices,trial,200,reverse_log,reverse_g,code,3)
+    call check(code==0.and.abs(logdet-reverse_log)<1.d-9,'long partial blocks')
+    call close(green,reverse_g,1.d-12,'long grouped green')
     call check(abs(logdet-1200.d0)<1.d-9,'long log determinant exceeds direct range')
     want=eye; want(1,1)=0.d0; want(2,2)=0.d0
     call close(green,want,1.d-12,'long diagonal green')
+    ! The propagated columns have unit norm, but the overlap is nearly
+    ! singular. Grouping must keep its small, nonzero weight.
+    do t=1,400
+      long_slices(:,:,t)=eye
+    enddo
+    long_slices(1,1,1)=1.d-12
+    long_slices(3,1,1)=1.d0
+    long_slices(1,3,1)=-1.d0
+    long_slices(3,3,1)=0.d0
+    call project(long_slices,trial,200,logdet,green,code)
+    call check(code==0.and.abs(logdet-log(1.d-12))<1.d-3,'small midpoint overlap')
+    call project(long_slices,trial,200,reverse_log,reverse_g,code,8)
+    call check(code==0.and.abs(reverse_log-logdet)<1.d-3,'small grouped overlap')
+    call close(reverse_g,green,1.d-3,'small overlap relative green')
     call project(slices,trial,0,logdet,green,code)
     call check(code==dense_bad_input,'invalid cut')
     call project(slices,trial,4,logdet,green,code)
     call check(code==dense_bad_input,'invalid final cut')
+    call project(slices,trial,2,logdet,green,code,0)
+    call check(code==dense_bad_input,'invalid interval')
     ! Tiny finite weights must never be treated as zero by a cutoff.
     two_slices(:,:,1)=eye; two_slices(:,:,2)=eye
     two_slices(1,1,1)=1.d-200

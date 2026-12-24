@@ -6,7 +6,7 @@ submodule (Hamiltonian_main) ham_Z2_smod
   use Predefined_Lattices, only: Predefined_Latt
   use WaveFunction_mod, only: WF_alloc
   use QMC_runtime_var
-  use Z2_NH_model_mod, only: make_bonds, make_trial
+  use Z2_NH_model_mod, only: line_qr_interval, make_bonds, make_trial
   use Predefined_Int, only: Predefined_Int_Ising_SUN
   use Z2_bond_mod, only: bond_logdet, accept_line
   use Dense_projector_mod, only: dense_zero_weight
@@ -39,6 +39,7 @@ submodule (Hamiltonian_main) ham_Z2_smod
   !logical :: Projector = .true.
   !logical :: Symm = .false.
   logical :: Worldline = .true.
+  integer :: LineQR = 1
   integer :: N_part = -1   ! Explicit particles per spin
   real(kind=kind(0.d0)) :: Ham_g = 1.d0
   real(kind=kind(0.d0)) :: Ham_h = 1.d0
@@ -46,6 +47,7 @@ submodule (Hamiltonian_main) ham_Z2_smod
   real(kind=kind(0.d0)) :: Theta = 1.d0
   !#PARAMETERS END#
 
+  integer :: line_interval
   type(Lattice) :: latt
   type(Unit_cell) :: cell
   integer, allocatable :: bonds(:,:), z(:,:)
@@ -94,6 +96,7 @@ contains
     call require(abs(real(Thtrot,rk)-steps)<=64*epsilon(steps)*max(1._rk,steps),'Theta/Dtau must be integral')
     Ltrot=2*Thtrot
     call require(get_Nwrap()>0 .and. get_Ltau()==0,'Require positive Nwrap and Ltau=0')
+    call require(LineQR>=1,'LineQR must be positive')
     call require(Worldline .or. Ham_h>0,'Ham_h=0 requires Worldline=.true. for static gauge histories')
     call require(get_NSweep()>0 .and. get_NBin()>0,'Require positive NSweep and NBin')
     call require(get_LOBS_ST()==0 .and. get_LOBS_EN()==0,'Use default LOBS_ST=LOBS_EN=0 for midpoint')
@@ -107,6 +110,7 @@ contains
     call require(cell%Norb==1 .and. Ndim==L1*L2,'Invalid orbital mapping')
     call make_bonds(latt,cell%N_coord,bonds,status,invlist(:,1))
     call require(status==0,'Invalid bond geometry')
+    line_interval=line_qr_interval(bonds,Ndim,Ham_g*Dtau,.false.,LineQR,Thtrot)
     N_FL=1
     kink=tanh(Dtau*Ham_h)
     call require(Ham_h==0._rk.or.kink>sqrt(tiny(1._rk)),'Positive h*Dtau too small for local S0 ratios')
@@ -132,6 +136,7 @@ contains
       open(newunit=unit_info,file='info',position='append',status='unknown')
       write(unit_info,*) 'Z2 Hermitian projector ',trim(Lattice_type),L1,L2
       write(unit_info,*) 'Sites, bonds, fields',Ndim,size(bonds,2),size(Op_V,1)
+      write(unit_info,*) 'LineQR requested and effective',LineQR,line_interval
       write(unit_info,*) 'Worldline enabled',Worldline
       write(unit_info,*) 'Local Propose_S0',get_Propose_S0()
       write(unit_info,*) 'g, h, Dtau, Theta',Ham_g,Ham_h,Dtau,Theta
@@ -209,12 +214,12 @@ contains
     endif
     if (.not.Worldline) return
     z=nint(real(nsigma%f,rk))
-    call bond_logdet(bonds,z,Dtau*Ham_g,trial,current,status)
+    call bond_logdet(bonds,z,Dtau*Ham_g,trial,current,status,line_interval)
     call require(status==0,'Invalid starting overlap')
     do b=1,size(bonds,2)
       if (ranf_wrap(0)>=0.5_rk) cycle
       z(b,:)=-z(b,:)
-      call bond_logdet(bonds,z,Dtau*Ham_g,trial,proposed,status)
+      call bond_logdet(bonds,z,Dtau*Ham_g,trial,proposed,status,line_interval)
       call require(status==0.or.status==dense_zero_weight,'Worldline factorization failed')
       accepted=.false.
       if (status==0) then
