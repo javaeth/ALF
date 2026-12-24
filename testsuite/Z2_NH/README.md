@@ -21,6 +21,7 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 | Setting | Meaning |
 |---|---|
 | Worldline | In `&VAR_Z2_NH`, use `.false.` for sequential flips only at positive h. The default `.true.` also enables whole-line flips and the full refresh. At h=0 only the nonlocal moves run and `.false.` is rejected. |
+| GaugeScreen | In `&VAR_Z2_NH`, the default `.true.` tests the local gauge factor before computing the fermion determinant. Use `.false.` to reproduce the original joint Metropolis rule. Independent of Worldline. |
 | Ham_g, Ham_h | Signed coefficient of each directed hop and nonnegative strength of the negative X term. |
 | L1, L2 | Both ≥2. Length-two directions retain parallel links, each with its own pair of fields. |
 | N_part | Required particle count per spin between zero and N. The first N_part sites are doubly occupied in both trial states, with each link spin in +X. This fixes every Gauss eigenvalue to +1. |
@@ -30,7 +31,16 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 
 With `Worldline=.true.` the model runs its own nonlocal proposals even with Global_moves and Global_tau_moves disabled. After the sequential scan, each directed field has a 50% chance of a proposed sign flip across all slices. Its opposite direction stays fixed. Once per sweep there is also a 50% chance of proposing a completely random history (constant in time at h=0). Each proposal undergoes a separate Metropolis test.
 
-For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices before global moves. Whole-line and refresh proposals retain the complete reference calculation. Use small systems. At h=0 updates flip entire worldlines. At positive h the sampler also attempts single-slice flips. The refresh runs only with Worldline enabled. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
+For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal that passes the gauge test evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices before global moves. Whole-line and refresh proposals retain the complete reference calculation. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
+
+### Local acceptance
+
+Let Δk be the change in the number of mismatched open-time links. For a flip at (a,t), add +1 for each equal neighbor and −1 for each opposite neighbor on the same line. Endpoints have just one neighbor. Set b = tanh(h Dtau)^Δk and f = Wf_new/Wf_old.
+
+* With screening, draw one uniform u. Reject immediately if u ≥ min(1,b). Otherwise compute f and accept if u/min(1,b) < min(1,f). The code uses logarithms throughout.
+* Without screening, accept with probability min(1,b f).
+
+The screened probability is min(1,b) min(1,f). Each factor divided by its reverse gives its own weight ratio, so each local move satisfies detailed balance with the original weight. Zero fermion weight always rejects. A sequence of stationary moves preserves this distribution. Opposing factors can reduce acceptance and change autocorrelations and fixed-seed trajectories. Keep both switches fixed across restarts for trajectory comparisons.
 
 ## Reproduce the checks
 
@@ -155,6 +165,27 @@ Percent of sweep time at h=1.5, including callees and a small startup contributi
 | Whole lines | 0 | 0 | 49.36 | 50.71 |
 | Refresh | 0 | 0 | 0.31 | 0.33 |
 
-A separate exploratory executable on Melmac tested factorized Metropolis acceptance for local moves only. First accept with probability min(1,tanh(h Dtau)^Δk), counting the change in mismatched adjacent time links at the flipped field. Only survivors require the exponential and fermion test min(1,Wf_new/Wf_old). The product has the correct forward/reverse ratio but changes the transition kernel. It is absent from the production build.
+A separate exploratory executable on Melmac tested factorized Metropolis acceptance for local moves before its inclusion in the production build.
 
 At h=1.5 for ten bins of six sweeps starting from the default configuration, 28.0% of triangular and 28.3% of square proposals reached the exponential. Triangular elapsed time fell from 16.839 to 4.959 s and square from 9.844 to 3.005 s. The six-sweep startup runs overestimated the benefit. The filter cannot screen whole-line proposals because Δk=0. These timings do not establish equilibrium, statistical agreement or effective samples per second.
+
+## Production gauge screening on Melmac
+
+At `75effd39` with tests at `0c04fdab`, both serial GNU builds passed 45/45 tests. The one-bond test enumerates every two-slice history, brackets the screened acceptance thresholds with injected draws, checks detailed balance of individual moves and verifies stationarity of the ordered sweep. A four-slice replay compares both local rules with full midpoint rebuilds.
+
+The 24 fixed-seed cases comprise the 14 Phase 1 cases, eight Worldline cases and two 60-sweep runs below. Each comparison covered Ener, Kin, Trans and Density scalar files plus confout_0 and confout_z2.meta. With screening off all 24 matched the previous executable byte for byte. With screening on all 24 matched a separate reference executable that always computed the exponential, determinant and full gauge weights before applying the factorized rule. Across the two different acceptance rules, 10 of 24 cases matched byte for byte.
+
+Single-thread CPU seconds for 6×6, h=1.5, g=0.8, Dtau=0.125, 32 slices, p=18, Worldline off, seed index 0, ten bins of six sweeps from the default state. Up to four cases ran concurrently. These measure sweep throughput. Effective sample rates require longer equilibrated runs.
+
+| Geometry | Previous | Screened | Speed-up | Acceptance before → after |
+|---|---:|---:|---:|---:|
+| Triangular | 17.036 | 4.825 | 3.53× | 26.81% → 26.66% |
+| Square | 9.802 | 3.001 | 3.27× | 27.29% → 27.15% |
+
+With Worldline on, the shorter six-sweep h=1.5 cases improved by 1.70× and 1.65× respectively. Repeating the periodic 2×2 chain checks above with screening gave total energy −9.23662 ± 0.04398 on square and −13.77130 ± 0.05705 on triangular at g=0.8, h=0.55. All three energy components across all four cases were within 1.5 blocked standard errors of their finite-step references.
+
+### Why the fixed-rank exponential update was excluded
+
+For a fixed degree-m polynomial, telescoping powers across a rank-one change gives a difference of rank at most m. The current exponential chooses its degree separately for each generator and then squares as needed. A single sign flip can change the degree, leaving a term outside the telescoping identity.
+
+One 6×6 triangular example gave degree 12 before the flip and 11 after, each followed by one squaring. The resulting difference of the two squared polynomials had rank 36 in exact arithmetic. To reproduce, fill the signed adjacency A using NumPy default_rng(172), visiting sites x+6y in increasing order and directions (1,0), (0,1), (−1,1) in order with periodic boundaries. For each bond (i,j), assign A[i,j], A[j,i] from one choice([-1,1],size=2). Flip A[0,1] to obtain A'. Use generators A/10 and A'/10. Reducing the rational matrix p₁₂(A/20)² − p₁₁(A'/20)² modulo 1009 gives 36 pivots, proving full rank over the rationals. Here p is the Taylor polynomial of exp. This concerns exact rank, even when some singular values are numerically tiny.
