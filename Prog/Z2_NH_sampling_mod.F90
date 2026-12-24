@@ -3,6 +3,7 @@ module Z2_NH_sampling_mod
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_negative_inf
   use Dense_projector_mod, only: slice_exp, project, thin_qr, slice_logdet
   use Z2_NH_model_mod, only: assemble_kinetic
+  use Z2_NH_worldline_mod, only: line_plan, prepare_lines, line_logdet
   use Random_Wrap, only: ranf_wrap
   use Control, only: Control_upgrade
   implicit none
@@ -132,7 +133,9 @@ contains
     real(dp) :: u,newlog,old_relative,new_relative
     real(dp) :: scale,current,trial,loggauge,links
     real(dp) :: logtanh,gate,logu
-    logical :: accepted,screen
+    logical :: accepted,screen,fast
+    type(line_plan) :: plan
+    real(dp), parameter :: close_call=1.e-7_dp
     screen=.true.
     if (present(gauge_screen)) screen=gauge_screen
     ! Recompute old state; reject malformed/zero-weight restarts before any move.
@@ -237,14 +240,53 @@ contains
     if (present(worldline)) then
       if (.not.worldline) return
     endif
+    ! Whole-line flips leave every gauge link unchanged. Compare only
+    ! fermion determinants, using the same evaluator on both sides.
+    call prepare_lines(plan,bonds,size(P,1),coupling,dt,fast)
+    if (fast) then
+      call line_logdet(plan,z,P,current,code)
+      fast=code==0
+    endif
     do a=1,size(z,1)
       call draw(u)
       if (status/=0) return
       if (u>=0.5_dp) cycle
       candidate=z; candidate(a,:)=-candidate(a,:)
-      call attempt()
+      if (fast) then
+        call line_logdet(plan,candidate,P,trial,code)
+        if (code==0) then
+          call draw(u)
+          if (status/=0) return
+          if (abs(log(u)-2._dp*(trial-current))>close_call) then
+            accepted=metropolis_accept(2._dp*current,2._dp*trial,u)
+            call Control_upgrade(accepted)
+            if (accepted) then
+              z(a,:)=candidate(a,:)
+              current=trial
+            endif
+            cycle
+          endif
+        endif
+        ! A suspect overlap or near tie switches the remaining scan to
+        ! the reference path. Reuse an acceptance draw if already taken.
+        fast=.false.
+        call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative)
+        if (status/=0) return
+        if (code==0) then
+          call attempt(u)
+        else
+          call attempt()
+        endif
+      else
+        call attempt()
+      endif
       if (status/=0) return
     end do
+    ! Restore reference arithmetic for refresh, measurement and restart.
+    if (fast) then
+      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative)
+      if (status/=0) return
+    endif
     ! Independent refresh is symmetric and connects around determinant-zero sets.
     call draw(u)
     if (status/=0 .or. u>=0.5_dp) return
@@ -277,7 +319,9 @@ contains
       end if
     end subroutine draw
 
-    subroutine attempt()
+    subroutine attempt(previous_draw)
+      real(dp), optional, intent(in) :: previous_draw
+      real(dp) :: acceptance_draw
       integer :: candidate_status
       call evaluate_history(candidate,bonds,coupling,h,dt,P,newlog,candidateG,candidate_status,new_relative)
       if (candidate_status/=0 .and. candidate_status/=1) then
@@ -286,9 +330,13 @@ contains
       end if
       accepted=.false.
       if (candidate_status==0) then
-        call draw(u)
-        if (status/=0) return
-        accepted=metropolis_accept(old_relative,new_relative,u)
+        if (present(previous_draw)) then
+          acceptance_draw=previous_draw
+        else
+          call draw(acceptance_draw)
+          if (status/=0) return
+        endif
+        accepted=metropolis_accept(old_relative,new_relative,acceptance_draw)
       end if
       call Control_upgrade(accepted)
       if (accepted) then
