@@ -61,6 +61,12 @@ def smoke(root, lattice):
     local = one.replace('Worldline=.true.', 'Worldline=.false.')
     simulate(root/'local', local)
     assert 'Worldline and refresh enabled F' in ' '.join((root/'local/info').read_text().split())
+    simulate(root/'default', local.replace('GaugeScreen=.true.,', ''))
+    assert 'Local gauge screening enabled T' in ' '.join((root/'default/info').read_text().split())
+    for name in ['confout_0', 'confout_z2.meta', *(f'{obs}_scal' for obs in NAMES)]:
+        assert (root/'default'/name).read_bytes() == (root/'local'/name).read_bytes()
+    simulate(root/'joint', local.replace('GaugeScreen=.true.', 'GaugeScreen=.false.'))
+    assert 'Local gauge screening enabled F' in ' '.join((root/'joint/info').read_text().split())
     simulate(root/'frozen', local.replace('Ham_h=0.55d0','Ham_h=0.d0'),
              failure='Ham_h=0 requires Worldline')
     first = simulate(root/'first', one)

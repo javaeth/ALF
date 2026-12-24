@@ -22,7 +22,7 @@ program test_balance
   use Control, only: Control_init
   implicit none
   integer, parameter :: maximum_states=16
-  real(dp), parameter :: coupling=0.8_dp,dt=0.25_dp,tolerance=2.e-12_dp
+  real(dp), parameter :: coupling=0.8_dp,dt=0.25_dp,tolerance=2.e-12_dp,positive_h=0.55_dp
   integer :: bonds(2,1),states(2,2,maximum_states),z(2,2),candidate(2,2)
   integer :: mode,nstates,i,j,a,t,bits,mask,status
   real(dp) :: P(2,1),green(2,2),oldgreen(2,2),newgreen(2,2),h,logweight,newlog,oldlog
@@ -31,8 +31,9 @@ program test_balance
   bonds(:,1)=[1,2]
   call make_trial(P)
   call Control_init(0)
-  do mode=1,2
-    h=0.55_dp; nstates=16
+  ! Joint local acceptance, static histories, then screened local acceptance.
+  do mode=1,3
+    h=positive_h; nstates=16
     if (mode==2) then
       h=0._dp; nstates=4
     end if
@@ -60,6 +61,7 @@ program test_balance
           mask=ibset(0,a-1+2*(t-1))
           call flip_kernel(mask)
           call verify_kernel('local kernel')
+          if (mode==3) call check_thresholds()
           call append_kernel()
         end do
       end do
@@ -93,25 +95,62 @@ program test_balance
     ndraws=8
     if (h==0._dp) ndraws=4
     position=0; logweight=oldlog; green=oldgreen
-    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw)
+    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw,gauge_screen=mode==3)
     call check(status==0 .and. position==ndraws,'rejected sweep consumes expected draws')
     call check(all(z==1),'rejection preserves history')
     call check(abs(logweight-oldlog)<tolerance,'rejection preserves log weight')
     call check(maxval(abs(green-oldgreen))<tolerance,'rejection preserves Green function')
     draws(2)=0.5_dp*acceptance; position=0
-    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw)
+    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw,gauge_screen=mode==3)
     call check(status==0 .and. position==ndraws,'accepted sweep consumes expected draws')
     call check(all(z==candidate),'acceptance installs candidate history')
     call check(abs(logweight-newlog)<tolerance,'acceptance installs matching weight')
     call check(maxval(abs(green-newgreen))<tolerance,'acceptance installs matching Green function')
     if (h==0._dp) call check(all(z(:,1)==z(:,2)),'zero-h sweep stays static')
   end do
-  call check_cached_sweep()
+  call check_cached_sweep(.false.)
+  call check_cached_sweep(.true.)
 contains
-  subroutine check_cached_sweep()
+  ! Independent full-history calculation of the factorized acceptance.
+  real(dp) function screened_probability(old,new,logratio)
+    integer, intent(in) :: old(:,:),new(:,:)
+    real(dp), intent(in) :: logratio
+    integer :: last,delta
+    real(dp) :: gauge
+    last=size(old,2)
+    delta=count(new(:,2:)/=new(:,:last-1))-count(old(:,2:)/=old(:,:last-1))
+    gauge=tanh(positive_h*dt)**delta
+    screened_probability=min(1._dp,gauge)*min(1._dp,exp(logratio)/gauge)
+  end function
+
+  subroutine check_thresholds()
+    ! Isolate each directed flip in the production scan and bracket the
+    ! predicted threshold. Skip all other proposals, including global ones.
+    integer :: from,to,side,slot,rc,history(2,2)
+    real(dp) :: prob,lw,gr(2,2)
+    slot=a+2*(t-1)
+    do from=1,nstates
+      to=ieor(from-1,mask)+1
+      prob=2._dp*kernel(from,to)
+      do side=-1,1,2
+        if (prob+side*1.e-8_dp>=1._dp) cycle
+        draws=0.75_dp; ndraws=5; position=0
+        draws(slot)=0.1_dp
+        draws(slot+1)=prob+side*1.e-8_dp
+        history=states(:,:,from)
+        call sweep(history,bonds,coupling,h,dt,P,lw,gr,rc,injected_draw,worldline=.false.)
+        call check(rc==0.and.position==ndraws,'screened single flip draws')
+        call check(all(history==states(:,:,merge(to,from,side<0))),'screened acceptance threshold')
+      enddo
+    enddo
+  end subroutine
+
+  subroutine check_cached_sweep(screen)
     ! Drive a noncommuting, two-particle history through every local proposal.
     ! Replay the same draws with the original full midpoint determinant.
     use Z2_NH_sampling_mod, only: metropolis_accept
+    logical, intent(in) :: screen
+    logical :: accepted
     integer :: edges(2,3),initial(6,4),ref(6,4),proposal(6,4),field,slice,rc,naccept
     real(dp) :: trial(3,2),gr(3,3),refgr(3,3),lw,lw2,oldrel,newrel
     edges=reshape([1,2,2,3,3,1],[2,3])
@@ -124,14 +163,19 @@ contains
       do field=1,6
         proposal=ref
         proposal(field,slice)=-proposal(field,slice)
-        call evaluate_history(ref,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,oldrel)
+        call evaluate_history(ref,edges,coupling,positive_h,dt,trial,lw,gr,rc,oldrel)
         call check(rc==0,'reference history')
-        call evaluate_history(proposal,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,newrel)
+        call evaluate_history(proposal,edges,coupling,positive_h,dt,trial,lw,gr,rc,newrel)
         call check(rc==0,'reference proposal')
         draws(ndraws+1)=0.1_dp
         draws(ndraws+2)=merge(0.001_dp,0.82_dp,mod(field+slice,3)==0)
         ndraws=ndraws+2
-        if (metropolis_accept(oldrel,newrel,draws(ndraws))) then
+        if (screen) then
+          accepted=draws(ndraws)<screened_probability(ref,proposal,newrel-oldrel)
+        else
+          accepted=metropolis_accept(oldrel,newrel,draws(ndraws))
+        endif
+        if (accepted) then
           ref=proposal
           naccept=naccept+1
         endif
@@ -140,10 +184,10 @@ contains
     call check(naccept>0.and.naccept<24,'both outcomes exercised')
     ! Sequential mode must consume no worldline or refresh draws.
     position=0
-    call sweep(initial,edges,coupling,0.55_dp,dt,trial,lw,gr,rc,injected_draw,worldline=.false.,gauge_screen=.false.)
+    call sweep(initial,edges,coupling,positive_h,dt,trial,lw,gr,rc,injected_draw,worldline=.false.,gauge_screen=screen)
     call check(rc==0.and.position==ndraws,'cached draw order')
     call check(all(initial==ref),'cached trajectory matches full rebuild')
-    call evaluate_history(ref,edges,coupling,0.55_dp,dt,trial,lw2,refgr,rc)
+    call evaluate_history(ref,edges,coupling,positive_h,dt,trial,lw2,refgr,rc)
     call check(rc==0.and.lw==lw2.and.all(gr==refgr),'identical midpoint after cached sweep')
   end subroutine
 
@@ -156,6 +200,8 @@ contains
       to=ieor(from-1,flipmask)+1
       call check(to>=1 .and. to<=nstates,'proposal stays in allowed history space')
       accept=exp(min(0._dp,logs(to)-logs(from)))
+      if (mode==3 .and. popcnt(flipmask)==1) &
+        accept=screened_probability(states(:,:,from),states(:,:,to),logs(to)-logs(from))
       kernel(from,to)=kernel(from,to)+0.5_dp*accept
       kernel(from,from)=kernel(from,from)+1._dp-0.5_dp*accept
     end do
