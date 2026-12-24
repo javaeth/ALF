@@ -11,7 +11,8 @@ SRCS = Hamiltonians/LRC_mod.F90 control_mod.F90 Fields_mod.F90 Operator_mod.F90 
 
 # The dense projector must be able to detect nonfinite matrices and weights.
 # Restrict this change to these objects, including under parallel make.
-Dense_projector_mod.o Z2_NH_model_mod.o Z2_NH_sampling_mod.o Hamiltonians/Hamiltonian_Z2_NH_smod.o: private ALF_FLAGS_PROG := $(filter-out -ffast-math,$(ALF_FLAGS_PROG))
+NH_OBJS = Dense_projector_mod.o Z2_NH_model_mod.o Z2_NH_sampling_mod.o Hamiltonians/Hamiltonian_Z2_NH_smod.o
+FLAGS_FOR_TARGET = $(if $(filter $@,$(NH_OBJS)),$(filter-out -ffast-math,$(ALF_FLAGS_PROG)),$(ALF_FLAGS_PROG))
 
 # Dependency helper variables
 DEPSFILE := .deps.mk
@@ -59,7 +60,7 @@ Hamiltonians_case.h: Hamiltonians.list $(HAM_LIST_D)
 # Because it is order-only, Make never timestamps .echo_compile_mods against
 # the .o files, so it never triggers recompilation.
 %.o: %.F90 | .echo_compile_mods
-	$(ALF_FC) -c $(ALF_FLAGS_PROG) -o $@ $<
+	$(ALF_FC) -c $(FLAGS_FOR_TARGET) -o $@ $<
 
 # Generate dependency file that maps object files to the object(s) providing
 # the Fortran modules they USE. This enables correct parallel builds.

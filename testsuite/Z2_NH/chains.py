@@ -61,21 +61,20 @@ def report(name, data, target):
         tau += corr
     print(json.dumps(dict(case=name, energy_kin_trans=means.tolist(), blocked_se=se.tolist(),
                           tau_bins=float(tau), reference=target)), flush=True)
-    if target is not None:
-        assert np.all(np.abs(means-target) <= 5*se+1e-10), name
+    assert np.all(np.abs(means-target) <= 5*se+1e-10), name
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('directory', type=Path, help='new output directory')
-    parser.add_argument('--targets', type=Path, help='JSON map of cases to [total,kin,trans]')
     args = parser.parse_args()
+    # Independently reproducible with reference.py --all and pair_reference.py.
     targets = {'static': [-.5364876595330728, -.5364876595330728, 0.],
-               'free': [-.55*24, 0., -.55*24]}
-    if args.targets:
-        targets.update(json.loads(args.targets.read_text()))
+               'free': [-.55*24, 0., -.55*24],
+               'square': [-9.172941418387461, -.4159444253628804, -8.75699699302458],
+               'triangle': [-13.793972696580294, -.6610722346266326, -13.132900461953662]}
     args.directory.mkdir()
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(chain, [(args.directory, case, i) for case in CASES for i in range(CHAINS)]))
     for j, case in enumerate(CASES):
-        report(case, np.array(results[j*CHAINS:(j+1)*CHAINS]), targets.get(case))
+        report(case, np.array(results[j*CHAINS:(j+1)*CHAINS]), targets[case])

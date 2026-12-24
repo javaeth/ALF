@@ -1,17 +1,33 @@
 ! Exhaustive one-bond Markov checks. This driver links the SERIAL ALF modules.
 ! Intended for remote execution; no local test runs are required to author it.
+module test_draws
+  implicit none
+  integer, parameter :: dp=kind(0.d0)
+  integer :: position,ndraws
+  real(dp) :: draws(8)
+contains
+  function injected_draw() result(value)
+    real(dp) :: value
+    position=position+1
+    if (position>ndraws) error stop 'injected draws exhausted'
+    value=draws(position)
+  end function injected_draw
+
+end module
+
 program test_balance
+  use test_draws
   use Z2_NH_model_mod, only: make_trial
   use Z2_NH_sampling_mod, only: evaluate_history,sweep
   use Control, only: Control_init
   implicit none
-  integer, parameter :: dp=kind(0.d0),maximum_states=16
+  integer, parameter :: maximum_states=16
   real(dp), parameter :: coupling=0.8_dp,dt=0.25_dp,tolerance=2.e-12_dp
   integer :: bonds(2,1),states(2,2,maximum_states),z(2,2),candidate(2,2)
-  integer :: mode,nstates,i,j,a,t,bits,mask,status,position,ndraws
+  integer :: mode,nstates,i,j,a,t,bits,mask,status
   real(dp) :: P(2,1),green(2,2),oldgreen(2,2),newgreen(2,2),h,logweight,newlog,oldlog
   real(dp) :: logs(maximum_states),weights(maximum_states),kernel(maximum_states,maximum_states)
-  real(dp) :: composed(maximum_states,maximum_states),draws(8),acceptance
+  real(dp) :: composed(maximum_states,maximum_states),acceptance
   bonds(:,1)=[1,2]
   call make_trial(P)
   call Control_init(0)
@@ -136,14 +152,6 @@ contains
   subroutine append_kernel()
     composed(1:nstates,1:nstates)=matmul(composed(1:nstates,1:nstates),kernel(1:nstates,1:nstates))
   end subroutine append_kernel
-
-  function injected_draw() result(value)
-    real(dp) :: value
-    position=position+1
-    call check(position<=ndraws,'injected draw sequence exhausted')
-    value=draws(position)
-    call check(value>0._dp .and. value<1._dp,'injected draws are in the open unit interval')
-  end function injected_draw
 
   subroutine check(ok,message)
     logical, intent(in) :: ok
