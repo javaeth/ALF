@@ -20,6 +20,7 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 
 | Setting | Meaning |
 |---|---|
+| Worldline | In `&VAR_Z2_NH`, use `.false.` for sequential flips only at positive h. The default `.true.` also enables whole-line flips and the full refresh. At h=0 only the nonlocal moves run and `.false.` is rejected. |
 | Ham_g, Ham_h | Signed coefficient of each directed hop and nonnegative strength of the negative X term. |
 | L1, L2 | Both ≥2. Length-two directions retain parallel links, each with its own pair of fields. |
 | N_part | Required particle count per spin between zero and N. The first N_part sites are doubly occupied in both trial states, with each link spin in +X. This fixes every Gauss eigenvalue to +1. |
@@ -27,9 +28,9 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 | Projector, Symm, N_SUN, Nwrap, Ltau | Use T, F, 2, 1, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
 | Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
 
-The model runs its own nonlocal proposals even with Global_moves and Global_tau_moves disabled. After the sequential scan, each directed field has a 50% chance of a proposed sign flip across all slices. Its opposite direction stays fixed. Once per sweep there is also a 50% chance of proposing a completely random history (constant in time at h=0). Each proposal undergoes a separate Metropolis test.
+With `Worldline=.true.` the model runs its own nonlocal proposals even with Global_moves and Global_tau_moves disabled. After the sequential scan, each directed field has a 50% chance of a proposed sign flip across all slices. Its opposite direction stays fixed. Once per sweep there is also a 50% chance of proposing a completely random history (constant in time at h=0). Each proposal undergoes a separate Metropolis test.
 
-For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices before global moves. Whole-line and refresh proposals retain the complete reference calculation. Use small systems. At h=0 updates flip entire worldlines. At positive h the sampler also attempts single-slice flips. Both regimes include a full refresh proposal. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
+For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices before global moves. Whole-line and refresh proposals retain the complete reference calculation. Use small systems. At h=0 updates flip entire worldlines. At positive h the sampler also attempts single-slice flips. The refresh runs only with Worldline enabled. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
 
 ## Reproduce the checks
 

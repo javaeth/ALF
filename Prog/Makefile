@@ -44,7 +44,8 @@ main.o: git.h
 git.h: $(wildcard ../.git/HEAD ../.git/index) $(SRCS)
 	./Git_config.sh
 
-.parse_parameters: Hamiltonians.list $(HAM_LIST_D)
+# The generated namelists also depend on declarations in the model sources.
+.parse_parameters: Hamiltonians.list $(HAM_LIST_D) $(wildcard Hamiltonians/Hamiltonian_*_smod.F90)
 	@echo "Parsing Hamiltonian parameters"
 	./parse_ham.py --create_read_write_par
 	@touch $@
