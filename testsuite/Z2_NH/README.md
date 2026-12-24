@@ -27,6 +27,8 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 | Projector, Symm, N_SUN, Nwrap, Ltau | Use T, F, 2, 1, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
 | Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
 
+The model runs its own nonlocal proposals even with Global_moves and Global_tau_moves disabled. After the sequential scan, each directed field has a 50% chance of a proposed sign flip across all slices. Its opposite direction stays fixed. Once per sweep there is also a 50% chance of proposing a completely random history (constant in time at h=0). Each proposal undergoes a separate Metropolis test.
+
 For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices before global moves. Whole-line and refresh proposals retain the complete reference calculation. Use small systems. At h=0 updates flip entire worldlines. At positive h the sampler also attempts single-slice flips. Both regimes include a full refresh proposal. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
 
 ## Reproduce the checks
@@ -110,4 +112,17 @@ Separate SYSTEM_CLOCK measurements on six 6×6 sweeps gave the following percent
 | RNG, local acceptance and counters combined | 0.06 | 0.06 |
 | measurement and bin/checkpoint output | 0.08 | 0.09 |
 
-On the triangle the Taylor multiply/divide alone used 63.83%, summation, finiteness and norm checks 14.36%, squaring 5.17% and exponential setup 3.51%. Full midpoint QR used 3.10% and propagation 2.53%. Whole-worldline attempts accounted for 49.89% of sweep time across routines. Their 624 proposals required 19,968 exponentials compared with 20,818 for local proposals. Prioritize a sparse right multiply in the Taylor loop. Preserve both directions and sum parallel bonds before multiplying. Validate against dense exponentials and fixed histories before changing defaults.
+On the triangle the Taylor multiply/divide alone used 63.83%, summation, finiteness and norm checks 14.36%, squaring 5.17% and exponential setup 3.51%. Full midpoint QR used 3.10% and propagation 2.53%. Whole-worldline attempts accounted for 49.89% of sweep time across routines. Their 624 proposals required 19,968 exponentials compared with 20,818 for local proposals.
+
+## Phase 2 sparse multiplication
+
+At `2af0b4f2` each Taylor product uses the nonzero entries in each column of the scaled kinetic generator, after summing parallel bonds. The dense fallback handles columns with more than six entries. The full exponential, dense squaring and proposal schedule are unchanged.
+
+On Melmac both serial builds passed 45 tests and the independent reference matched 24 fixed histories. Against Phase 1, all 14 cases above matched final field/RNG checkpoints and metadata byte for byte. All four scalar files matched in 12 cases. In both 6×6 cases scalar differences reached at most 1.43e-14 in absolute value, consistent with floating-point rounding.
+
+Repeating the 6×6 cases with six sweeps per bin gave byte-identical scalar files and checkpoints for both geometries. These are short single-thread timings, one run per executable per geometry, with the two geometries running concurrently.
+
+| Geometry | Phase 1 seconds | Phase 2 seconds | Speed-up |
+|---|---:|---:|---:|
+| Triangular | 5.868 | 3.568 | 1.64× |
+| Square | 4.053 | 2.115 | 1.92× |
