@@ -15,8 +15,9 @@ CASES = [(l, h, lines) for l in ['Square', 'Triangular']
 
 
 def run(args):
-    directory, case, index = args
+    directory, case, index, long = args
     lattice, h, lines = case
+    dt,theta,wrap = (.0625,4.,4) if long else (.125,.5,2)
     out = directory / f'{lattice}-{h}-{int(lines)}-{index}'
     out.mkdir()
     (out/'seeds').write_text(SEEDS[index]+'\n')
@@ -27,11 +28,11 @@ def run(args):
  Model='Z2', Lattice_type='{lattice}', L1=2, L2=2
 /
 &VAR_Z2
- Ham_g=0.8, Ham_h={h}, Dtau=0.125, Theta=0.5, N_part=2,
+ Ham_g=0.8, Ham_h={h}, Dtau={dt}, Theta={theta}, N_part=2,
  N_SUN=2, Projector=.true., Symm=.false., Worldline=.{str(lines).lower()}.
 /
 &VAR_QMC
- Nwrap=2, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Propose_S0=.true., Ltau=0
+ Nwrap={wrap}, NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Propose_S0=.true., Ltau=0
 /
 &VAR_errors
  N_skip={WARM}, N_rebin={BLOCK}
@@ -42,12 +43,14 @@ def run(args):
     print(out, flush=True)
 
 
-def analyze(directory, case):
+def analyze(directory, case, long):
     from exact import reference
     lattice, h, lines = case
     chains = []
     for i in range(CHAINS):
         out = directory / f'{lattice}-{h}-{int(lines)}-{i}'
+        params = (out/'parameters').read_text()
+        assert ('Theta=4.0' in params) == long
         data = []
         for name in ['Ener', 'Kin', 'Trans', 'Density']:
             values = []
@@ -60,10 +63,14 @@ def analyze(directory, case):
         np.testing.assert_allclose(data[3], 1., atol=1e-10, rtol=0)
         np.testing.assert_allclose(data[0], np.add(data[1],data[2]), atol=1e-10, rtol=0)
         chains.append(np.array(data[:3]).T[WARM:])
-    blocks = np.array(chains).reshape(-1,BLOCK,3).mean(axis=1)
+    # Longer projections can mix slowly. Compare the independent chain
+    # means as well as blocks and report the larger standard error.
+    blocks = np.array(chains).reshape(-1,20 if long else BLOCK,3).mean(axis=1)
     mean = blocks.mean(axis=0)
     se = blocks.std(axis=0, ddof=1)/np.sqrt(len(blocks))
-    target = reference(lattice,h)
+    if long:
+        se = np.maximum(se,np.mean(chains,axis=1).std(axis=0,ddof=1)/np.sqrt(CHAINS))
+    target = reference(lattice,h,dt=.0625,theta=4.) if long else reference(lattice,h)
     diff = abs(mean-target['split'])
     print(json.dumps(dict(lattice=lattice,h=h,worldline=lines,mc=mean.tolist(),se=se.tolist(),
                           **target)), flush=True)
@@ -74,10 +81,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('directory',type=Path)
     parser.add_argument('--action',choices=['run','analyze','both'],default='both')
+    parser.add_argument('--long',action='store_true',help='Theta=4, dt=1/16 at h=0.55 with lines')
     args = parser.parse_args()
+    cases = [c for c in CASES if c[1]==.55 and c[2]] if args.long else CASES
     if args.action != 'analyze':
         args.directory.mkdir()
         with ThreadPoolExecutor(max_workers=6) as pool:
-            list(pool.map(run, [(args.directory,c,i) for c in CASES for i in range(CHAINS)]))
+            list(pool.map(run, [(args.directory,c,i,args.long) for c in cases for i in range(CHAINS)]))
     if args.action != 'run':
-        assert all([analyze(args.directory,c) for c in CASES])
+        assert all([analyze(args.directory,c,args.long) for c in cases])
