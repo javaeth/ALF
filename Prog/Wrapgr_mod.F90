@@ -162,8 +162,13 @@ Contains
        Endif
        S0_ratio          = ham%S0(n,ntau1, Hs_New )
        if ( Propose_S0 .and.   Op_V(n,1)%type == 1)   then
-          T0_proposal       = 1.d0 - 1.d0/(1.d0+S0_ratio)
-          T0_Proposal_ratio = 1.d0/S0_ratio
+          if (S0_ratio==0.d0) then
+             ! Forbidden local moves, e.g. a kink at zero transverse field.
+             T0_proposal = 0.d0
+          else
+             T0_proposal = 1.d0 - 1.d0/(1.d0+S0_ratio)
+             T0_proposal_ratio = 1.d0/S0_ratio
+          endif
        Endif
        If ( T0_proposal > ranf_wrap() ) Then
           !Write(6,*) 'Hi', n, Op_V(n,nf)%type, T0_Proposal_ratio, S0_ratio
@@ -328,8 +333,13 @@ Contains
        endif
        S0_ratio          = ham%S0(n,ntau,HS_new)
        if ( Propose_S0 .and.   Op_V(n,1)%type == 1)   then
-           T0_proposal       = 1.d0 - 1.d0/(1.d0+S0_ratio)
-           T0_Proposal_ratio = 1.d0/S0_ratio
+          if (S0_ratio==0.d0) then
+             ! Forbidden local moves, e.g. a kink at zero transverse field.
+             T0_proposal = 0.d0
+          else
+             T0_proposal = 1.d0 - 1.d0/(1.d0+S0_ratio)
+             T0_proposal_ratio = 1.d0/S0_ratio
+          endif
        Endif
        If ( T0_proposal > ranf_wrap() ) Then
           Prev_Ratiotot = cmplx(1.d0,0.d0,kind(0.d0))

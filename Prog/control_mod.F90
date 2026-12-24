@@ -520,7 +520,7 @@ module Control
         IF (NC_Glob_up    > 0 )  then
           ACC_Glob    = dble(ACC_Glob_up)/dble(NC_Glob_up)
           size_clust_Glob     = size_clust_Glob_up     / dble( NC_Glob_up)
-          size_clust_Glob_ACC = size_clust_Glob_ACC_up / dble(ACC_Glob_up)
+          if (ACC_Glob_up>0) size_clust_Glob_ACC = size_clust_Glob_ACC_up / dble(ACC_Glob_up)
         endif
         ACC_HMC = 0.d0
         IF (NC_HMC_up    > 0 )  then

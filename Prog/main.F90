@@ -172,7 +172,7 @@ Program Main
         Integer :: NSTM, NT, NT1, NVAR
         Integer :: I, nf, nf_eff, nst, n, n1, N_op, NBin_eff
         Integer :: tmp_Nt_sequential_start, tmp_Nt_sequential_end, tmp_N_Global_tau, tmp_N_Global_tau_MALA
-        Logical :: Toggle,  Toggle1, dense
+        Logical :: Toggle,  Toggle1, dense, lines_changed
         character(len=64) :: update_scheme
         Complex (Kind=Kind(0.d0)) :: Phase, Z, Z1
         Real    (Kind=Kind(0.d0)) :: ZERO = 10D-8
@@ -387,7 +387,13 @@ Program Main
            nsigma%t = 1
            nsigma%flip_protocol = 1
         else
-        Call set_default_values_measuring_interval(Thtrot, Ltrot, Projector)
+        ! A projector without an extra measurement window has a single cut.
+        if (Projector.and.Ltrot==2*Thtrot.and.get_LOBS_ST()==0.and.get_LOBS_EN()==0) then
+           call set_LOBS_ST(Thtrot)
+           call set_LOBS_EN(Thtrot)
+        else
+           Call set_default_values_measuring_interval(Thtrot, Ltrot, Projector)
+        endif
 
         If ( .not. ( get_Global_tau_moves() .or. get_Global_tau_MALA_moves() ) )  then
            ! This  corresponds to the default updating scheme
@@ -676,31 +682,7 @@ Program Main
            endif
         enddo
 
-        DO NST = NSTM-1,1,-1
-           NT1 = Stab_nt(NST+1)
-           NT  = Stab_nt(NST  )
-           !Write(6,*)'Hi', NT1,NT, NST
-           CALL WRAPUL(NT1, NT, UDVL)
-           Do nf_eff = 1,N_FL_eff
-              UDVST(NST, nf_eff) = UDVL(nf_eff)
-           ENDDO
-        ENDDO
-        NT1 = stab_nt(1)
-        CALL WRAPUL(NT1, 0, UDVL)
-
-
-
-        NVAR = 1
-        Phase_array = cmplx(1.d0, 0.d0, kind(0.D0))
-        do nf_eff = 1,N_Fl_eff
-           nf=Calc_Fl_map(nf_eff)
-           CALL CGR(Z, NVAR, GR(:,:,nf), UDVR(nf_eff), UDVL(nf_eff))
-           call Op_phase(Z,OP_V,Nsigma,nf)
-           Phase_array(nf)=Z
-        Enddo
-        if (reconstruction_needed) call ham%weight_reconstruction(Phase_array)
-        Phase=product(Phase_array)
-        Phase=Phase**N_SUN
+        call build_left_storage()
 #ifdef MPI
         !WRITE(6,*) 'Phase is: ', Irank, PHASE, GR(1,1,1)
 #else
@@ -738,6 +720,17 @@ Program Main
                  CALL Exchange_Step(Phase,GR,udvr, udvl,Stab_nt, udvst, get_N_exchange_steps(), get_Tempering_calc_det())
               endif
 #endif
+              if (Projector) then
+                 call ham%projector_lines(lines_changed)
+                 if (lines_changed) then
+                    do nf_eff=1,N_FL_eff
+                       nf=Calc_Fl_map(nf_eff)
+                       call udvl(nf_eff)%reset('l',WF_L(nf)%P)
+                       call udvr(nf_eff)%reset('r',WF_R(nf)%P)
+                    enddo
+                    call build_left_storage()
+                 endif
+              endif
               ! Global updates
               If ( get_Global_moves() ) Call Global_Updates(Phase, GR, udvr, udvl, Stab_nt, udvst, get_N_Global() )
 
@@ -1111,4 +1104,34 @@ Program Main
         CALL MPI_FINALIZE(ierr)
 #endif
 
+      contains
+      ! Rebuild the left stack and time-zero Green function from nsigma.
+      ! Both boundaries must have been initialized or reset by the caller.
+      subroutine build_left_storage()
+        integer :: nst,nt1,nt,nf_eff,nf,nvar
+        complex(kind(0.d0)) :: z
+        DO NST = NSTM-1,1,-1
+           NT1 = Stab_nt(NST+1)
+           NT  = Stab_nt(NST  )
+           !Write(6,*)'Hi', NT1,NT, NST
+           CALL WRAPUL(NT1, NT, UDVL)
+           Do nf_eff = 1,N_FL_eff
+              UDVST(NST, nf_eff) = UDVL(nf_eff)
+           ENDDO
+        ENDDO
+        NT1 = stab_nt(1)
+        CALL WRAPUL(NT1, 0, UDVL)
+
+        NVAR = 1
+        Phase_array = cmplx(1.d0, 0.d0, kind(0.D0))
+        do nf_eff = 1,N_Fl_eff
+           nf=Calc_Fl_map(nf_eff)
+           CALL CGR(Z, NVAR, GR(:,:,nf), UDVR(nf_eff), UDVL(nf_eff))
+           call Op_phase(Z,OP_V,Nsigma,nf)
+           Phase_array(nf)=Z
+        Enddo
+        if (reconstruction_needed) call ham%weight_reconstruction(Phase_array)
+        Phase=product(Phase_array)
+        Phase=Phase**N_SUN
+      end subroutine
       end Program Main
