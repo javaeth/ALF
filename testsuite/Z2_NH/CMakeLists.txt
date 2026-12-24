@@ -10,7 +10,7 @@ foreach(name ${nh_targets})
   target_compile_options(${name} PRIVATE ${FLAG_LIST})
   target_link_libraries(${name} PRIVATE
     ${prog_dir}/Z2_NH_sampling_mod.o ${prog_dir}/Z2_NH_model_mod.o
-    ${prog_dir}/Z2_NH_worldline_mod.o ${prog_dir}/Dense_projector_mod.o ${prog_dir}/Predefined_Latt_mod.o
+    ${prog_dir}/Dense_projector_mod.o ${prog_dir}/Predefined_Latt_mod.o
     ${prog_dir}/control_mod.o ${LIB_LIST})
   if(NOT name STREQUAL "history_driver")
     add_test(NAME Z2_NH_${name} COMMAND ${name})

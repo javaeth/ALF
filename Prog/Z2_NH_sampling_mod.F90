@@ -3,7 +3,6 @@ module Z2_NH_sampling_mod
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_negative_inf
   use Dense_projector_mod, only: slice_exp, project, thin_qr, slice_logdet
   use Z2_NH_model_mod, only: assemble_kinetic
-  use Z2_NH_worldline_mod, only: line_plan, prepare_lines, line_logdet
   use Random_Wrap, only: ranf_wrap
   use Control, only: Control_upgrade
   implicit none
@@ -72,12 +71,13 @@ contains
     status=0
   end subroutine gauge_log_weight
 
-  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices)
+  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,logfermion)
     integer, intent(in) :: z(:,:),bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
     real(dp), intent(out) :: logW,G(:,:)
     real(dp), optional, intent(out) :: relative
     integer, intent(out) :: status
+    real(dp), optional, intent(out) :: logfermion
     real(dp), allocatable, optional, intent(out) :: slices(:,:,:)
     real(dp), allocatable :: K(:,:),B(:,:,:)
     real(dp) :: loggauge,logdet,loglinks
@@ -102,6 +102,7 @@ contains
     logW=loggauge+2._dp*logdet
     ! Remove the extensive field-independent term before subtracting log weights.
     if (present(relative)) relative=loglinks+2._dp*logdet
+    if (present(logfermion)) logfermion=2._dp*logdet
     if (.not.ieee_is_finite(logW) .or. .not.all(ieee_is_finite(G))) then
       status=2
       return
@@ -131,15 +132,14 @@ contains
     real(dp), allocatable :: candidateG(:,:),slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:)
     integer :: a,t,nt,n,particles,code,delta_kinks
     real(dp) :: u,newlog,old_relative,new_relative
+    real(dp) :: old_fermion
     real(dp) :: scale,current,trial,loggauge,links
     real(dp) :: logtanh,gate,logu
-    logical :: accepted,screen,fast
-    type(line_plan) :: plan
-    real(dp), parameter :: close_call=1.e-7_dp
+    logical :: accepted,screen
     screen=.true.
     if (present(gauge_screen)) screen=gauge_screen
     ! Recompute old state; reject malformed/zero-weight restarts before any move.
-    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative,slices)
+    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative,slices,old_fermion)
     if (status/=0) return
     allocate(candidate(size(z,1),size(z,2)),candidateG(size(G,1),size(G,2)))
     if (h>0._dp) then
@@ -232,7 +232,8 @@ contains
       call gauge_log_weight(z,h,dt,loggauge,status,links)
       if (status/=0) return
       logW=loggauge+2._dp*trial
-      old_relative=links+2._dp*trial
+      old_fermion=2._dp*trial
+      old_relative=links+old_fermion
       deallocate(left,right,K,proposed)
     end if
     deallocate(slices)
@@ -240,53 +241,14 @@ contains
     if (present(worldline)) then
       if (.not.worldline) return
     endif
-    ! Whole-line flips leave every gauge link unchanged. Compare only
-    ! fermion determinants, using the same evaluator on both sides.
-    call prepare_lines(plan,bonds,size(P,1),coupling,dt,fast)
-    if (fast) then
-      call line_logdet(plan,z,P,current,code)
-      fast=code==0
-    endif
     do a=1,size(z,1)
       call draw(u)
       if (status/=0) return
       if (u>=0.5_dp) cycle
       candidate=z; candidate(a,:)=-candidate(a,:)
-      if (fast) then
-        call line_logdet(plan,candidate,P,trial,code)
-        if (code==0) then
-          call draw(u)
-          if (status/=0) return
-          if (abs(log(u)-2._dp*(trial-current))>close_call) then
-            accepted=metropolis_accept(2._dp*current,2._dp*trial,u)
-            call Control_upgrade(accepted)
-            if (accepted) then
-              z(a,:)=candidate(a,:)
-              current=trial
-            endif
-            cycle
-          endif
-        endif
-        ! A suspect overlap or near tie switches the remaining scan to
-        ! the reference path. Reuse an acceptance draw if already taken.
-        fast=.false.
-        call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative)
-        if (status/=0) return
-        if (code==0) then
-          call attempt(u)
-        else
-          call attempt()
-        endif
-      else
-        call attempt()
-      endif
+      call attempt(whole_line=.true.)
       if (status/=0) return
     end do
-    ! Restore reference arithmetic for refresh, measurement and restart.
-    if (fast) then
-      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,old_relative)
-      if (status/=0) return
-    endif
     ! Independent refresh is symmetric and connects around determinant-zero sets.
     call draw(u)
     if (status/=0 .or. u>=0.5_dp) return
@@ -303,7 +265,7 @@ contains
         end do
       end if
     end do
-    call attempt()
+    call attempt(whole_line=.false.)
   contains
     subroutine draw(value)
       real(dp), intent(out) :: value
@@ -319,29 +281,35 @@ contains
       end if
     end subroutine draw
 
-    subroutine attempt(previous_draw)
-      real(dp), optional, intent(in) :: previous_draw
-      real(dp) :: acceptance_draw
+    subroutine attempt(whole_line)
+      logical, intent(in) :: whole_line
+      real(dp) :: new_fermion
       integer :: candidate_status
-      call evaluate_history(candidate,bonds,coupling,h,dt,P,newlog,candidateG,candidate_status,new_relative)
+      ! Rebuild every proposed history with the same slice_exp and project
+      ! used at initialization and measurement. Never switch evaluators.
+      call evaluate_history(candidate,bonds,coupling,h,dt,P,newlog,candidateG,candidate_status, &
+                            new_relative,logfermion=new_fermion)
       if (candidate_status/=0 .and. candidate_status/=1) then
         status=candidate_status
         return
       end if
       accepted=.false.
       if (candidate_status==0) then
-        if (present(previous_draw)) then
-          acceptance_draw=previous_draw
+        call draw(u)
+        if (status/=0) return
+        if (whole_line) then
+          ! Cancel identical temporal weights before subtraction, even for
+          ! histories with a large number of kinks. Refreshes can change them.
+          accepted=metropolis_accept(old_fermion,new_fermion,u)
         else
-          call draw(acceptance_draw)
-          if (status/=0) return
+          accepted=metropolis_accept(old_relative,new_relative,u)
         endif
-        accepted=metropolis_accept(old_relative,new_relative,acceptance_draw)
       end if
       call Control_upgrade(accepted)
       if (accepted) then
         z=candidate; logW=newlog; G=candidateG
         old_relative=new_relative
+        old_fermion=new_fermion
       end if
     end subroutine attempt
   end subroutine sweep
