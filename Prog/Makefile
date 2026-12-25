@@ -19,6 +19,8 @@ FLAGS_FOR_TARGET = $(if $(filter $@,$(NH_OBJS)),$(filter-out -ffast-math,$(ALF_F
 Z2_KERNELS = Dense_projector_mod.o Z2_bond_mod.o
 Z2_FLAGS = $(strip $(Z2_ARCH_FLAGS) $(ALF_Z2_BLAS_FLAGS))
 FLAGS_FOR_TARGET += $(if $(filter $@,$(Z2_KERNELS)),$(Z2_FLAGS))
+# This one contains its own kernel and needs no external matmul.
+FLAGS_FOR_TARGET += $(if $(filter $@,Z2_NH_split_mod.o),$(Z2_ARCH_FLAGS))
 
 # Dependency helper variables
 DEPSFILE := .deps.mk
@@ -37,7 +39,7 @@ program: ALF.out
 .z2_flags: check_z2_flags
 	@printf '%s\n' '$(Z2_FLAGS)' | cmp -s - $@ || printf '%s\n' '$(Z2_FLAGS)' > $@
 
-$(Z2_KERNELS): .z2_flags
+$(Z2_KERNELS) Z2_NH_split_mod.o: .z2_flags
 
 ALF.out: $(DEPSFILE) $(OBJS)
 	@echo "Link program"

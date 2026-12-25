@@ -187,4 +187,4 @@ This links the sequential MKL, so OpenMP threads stay under the control of ALF. 
 make -j6 all Z2_ARCH_FLAGS="-march=native -mprefer-vector-width=512"
 ```
 
-The example targets Melmac's x86 CPU. Omit `Z2_ARCH_FLAGS` for a portable build. For a GNU reference build using the original compiler matrix products, use `make -j6 all ALF_Z2_BLAS_FLAGS=`. Changing either option rebuilds both kernels. Use the same options on subsequent make invocations. Avoid unsafe floating-point flags. BLAS can change summation order and the last digits of an observable.
+The example targets Melmac's x86 CPU. Omit `Z2_ARCH_FLAGS` for a portable build. For a GNU reference build using the original compiler matrix products, use `make -j6 all ALF_Z2_BLAS_FLAGS=`. `Z2_ARCH_FLAGS` also applies to the flip updates of the two-field projector, whose product of a few rows with the update matrix is a small loop of its own because `dgemm` is slow for that shape. Changing either option rebuilds these files. Use the same options on subsequent make invocations. Avoid unsafe floating-point flags. BLAS can change summation order and the last digits of an observable.

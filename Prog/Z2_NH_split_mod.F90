@@ -33,7 +33,7 @@ module Z2_NH_split_mod
   ! Bond factors of the current slice and scratch space of the last proposal.
   type split_move
     real(dp), allocatable :: factor(:,:)          ! (diagonal, ij, ji) for each bond
-    real(dp), allocatable :: ut(:,:),vt(:,:),wu(:,:),y(:,:)
+    real(dp), allocatable :: ut(:,:),vt(:,:),wu(:,:),v(:,:),y(:,:)
     real(dp), allocatable :: lu(:,:)
     real(dp) :: new(3),jump(2,2)
     integer, allocatable :: pivot(:)
@@ -220,7 +220,7 @@ contains
     integer :: n,nb,i,j,k,r,info
     n=size(W,1); nb=size(bonds,2); r=2*splitting
     if (.not.allocated(move%ut)) &
-      allocate(move%ut(r,n),move%vt(r,n),move%wu(n,r),move%y(r,n),move%lu(r,r),move%pivot(r))
+      allocate(move%ut(r,n),move%vt(r,n),move%wu(n,r),move%v(n,r),move%y(n,r),move%lu(r,r),move%pivot(r))
     move%bond=b
     move%new=bond_factor(z,theta)
     associate(f=>move%factor,ut=>move%ut,vt=>move%vt)
@@ -289,16 +289,61 @@ contains
     type(split_move), intent(inout) :: move
     real(dp), intent(inout) :: W(:,:)
     integer, intent(out) :: status
-    integer :: n,r,info
+    real(dp) :: x(size(move%lu,1),size(move%lu,1))
+    integer :: n,r,info,i,k,l
     n=size(W,1); r=size(move%lu,1)
-    call dgemm('N','N',r,n,n,1._dp,move%vt,r,W,n,0._dp,move%y,r)
-    move%y=jump_times(move%jump,move%y)
-    call dgetrs('N',r,n,move%lu,r,move%pivot,move%y,r,info)
+    ! W -> W - (W U) x V^T W with x = lu^-1 diag(D,..). The small solve for x
+    ! comes first, so only the product (x V^T) W touches all of W.
+    x=0._dp
+    do k=1,r,2
+      x(k:k+1,k:k+1)=move%jump
+    enddo
+    call dgetrs('N',r,r,move%lu,r,move%pivot,x,r,info)
     status=dense_lapack_error
     if (info/=0) return
-    call dgemm('N','N',n,n,r,-1._dp,move%wu,n,move%y,r,1._dp,W,n)
+    move%v=0._dp
+    do i=1,n
+      do l=1,r
+        do k=1,r
+          move%v(i,k)=move%v(i,k)+x(k,l)*move%vt(l,i)
+        enddo
+      enddo
+    enddo
+    call transposed_product(n,r,W,move%v,move%y)
+    call dgemm('N','T',n,n,r,-1._dp,move%wu,n,move%y,n,1._dp,W,n)
     move%factor(:,move%bond)=move%new
     status=dense_success
+  end subroutine
+
+  ! y = W^T v for a few columns v, r even. dgemm is tuned for large products.
+  ! MKL needs two to five times longer for this shape on AMD Zen 5. Two columns
+  ! of v and four of W share one loop to keep the floating-point units busy.
+  subroutine transposed_product(n,r,W,v,y)
+    integer, intent(in) :: n,r
+    real(dp), intent(in) :: W(n,n),v(n,r)
+    real(dp), intent(out) :: y(n,r)
+    real(dp) :: a1,a2,a3,a4,b1,b2,b3,b4
+    integer :: i,j,k
+    do j=1,n-3,4
+      do k=1,r,2
+        a1=0._dp; a2=0._dp; a3=0._dp; a4=0._dp
+        b1=0._dp; b2=0._dp; b3=0._dp; b4=0._dp
+        !$omp simd reduction(+:a1,a2,a3,a4,b1,b2,b3,b4)
+        do i=1,n
+          a1=a1+W(i,j)*v(i,k);     b1=b1+W(i,j)*v(i,k+1)
+          a2=a2+W(i,j+1)*v(i,k);   b2=b2+W(i,j+1)*v(i,k+1)
+          a3=a3+W(i,j+2)*v(i,k);   b3=b3+W(i,j+2)*v(i,k+1)
+          a4=a4+W(i,j+3)*v(i,k);   b4=b4+W(i,j+3)*v(i,k+1)
+        enddo
+        y(j,k)=a1; y(j+1,k)=a2; y(j+2,k)=a3; y(j+3,k)=a4
+        y(j,k+1)=b1; y(j+1,k+1)=b2; y(j+2,k+1)=b3; y(j+3,k+1)=b4
+      enddo
+    enddo
+    do j=n-mod(n,4)+1,n
+      do k=1,r
+        y(j,k)=dot_product(W(:,j),v(:,k))
+      enddo
+    enddo
   end subroutine
 
   pure function jump_times(jump,x) result(y)
