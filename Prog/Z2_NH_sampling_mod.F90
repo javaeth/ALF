@@ -196,9 +196,11 @@ contains
     nwrap=1
     if (present(interval)) nwrap=interval
     if (nwrap<1) return
-    ! Recompute old state; reject malformed/zero-weight restarts before any move.
+    ! Reject malformed or zero-weight histories before any move. The bond
+    ! product needs no stored slices, and the first rebuild of W finds a zero
+    ! weight. ALF has evaluated the starting history already.
     if (split) then
-      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,splitting=scheme,interval=nwrap)
+      call gauge_log_weight(z,h,dt,loggauge,status)
     else
       call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,slices=slices)
     endif

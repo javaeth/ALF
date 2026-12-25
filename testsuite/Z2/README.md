@@ -169,7 +169,7 @@ values in `ed.csv`.
 
 ## CPU workers for both projector models
 
-With an OpenMP build, set `OMP_NUM_THREADS` per MPI rank. Z2 uses up to two workers to propagate the ket and bra independently. Z2_NH additionally builds independent slice exponentials on up to one worker per slice. The two propagations reuse that team. Set `OMP_WAIT_POLICY=PASSIVE` so idle workers can sleep and use single-threaded BLAS (for example `MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`). Use `OMP_NUM_THREADS=1` for serial replay. The proposal order, random draws, accept/reject decisions and ordered products stay sequential within each chain and projector half. The Z2_threads test compares all scalar files and both checkpoints at one and three workers.
+With an OpenMP build, set `OMP_NUM_THREADS` per MPI rank. Z2 uses up to two workers to propagate the ket and bra independently. Z2_NH does the same for its midpoint projections. With `FullExponential` it also builds independent slice exponentials on up to one worker per slice, and the two propagations reuse that team. Set `OMP_WAIT_POLICY=PASSIVE` so idle workers can sleep and use single-threaded BLAS (for example `MKL_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1`). Use `OMP_NUM_THREADS=1` for serial replay. The proposal order, random draws, accept/reject decisions and ordered products stay sequential within each chain and projector half. The Z2_threads test compares all scalar files and both checkpoints at one and three workers.
 
 ### BLAS and CPU instructions
 
