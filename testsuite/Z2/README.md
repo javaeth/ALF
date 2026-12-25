@@ -173,7 +173,15 @@ With an OpenMP build, set `OMP_NUM_THREADS` per MPI rank. Z2 uses up to two work
 
 ### BLAS and CPU instructions
 
-After `source ./configure.sh GNU noMPI`, GNU Fortran routes large real matrix products in the dense projector and bond kernels to the configured BLAS. The compiler retains its normal small-matrix path. Choose optimized BLAS at link or run time. Native instructions are opt-in because a binary built on a newer CPU may fail on older nodes.
+After `source ./configure.sh GNU noMPI`, GNU Fortran routes large real matrix products in the dense projector and bond kernels to the configured BLAS. The compiler retains its normal small-matrix path. Use an optimized BLAS. The generic `-lblas` of many Linux systems is the slow reference implementation, check with `ldd Prog/ALF.out`. To link Intel MKL set `MKLROOT` and pass `MKL`:
+
+```bash
+source /opt/intel/oneapi/setvars.sh
+source ./configure.sh GNU noMPI MKL
+make -j6 all
+```
+
+This links the sequential MKL, so OpenMP threads stay under the control of ALF. Native instructions are opt-in because a binary built on a newer CPU may fail on older nodes.
 
 ```bash
 make -j6 all Z2_ARCH_FLAGS="-march=native -mprefer-vector-width=512"

@@ -28,6 +28,8 @@ Possible STABs are:
 Further optional arguments: 
   Devel: Compile with additional flags for development and debugging
   HDF5: Compile with HDF5
+  MKL: Link Intel MKL (sequential) instead of the system BLAS and LAPACK. Only for GNU, where it requires
+       the environment variable MKLROOT, e.g. from 'source /opt/intel/oneapi/setvars.sh'
   NO-INTERACTIVE: Do not ask for user confirmation during excution of this script
   NO-FALLBACK: Do not use a fallback option in case of an unknown/no machine,
                but instead return with value 1
@@ -159,6 +161,20 @@ find_mkl_flag()
   fi
 }
 
+# MKL with the gfortran interface. ALF itself controls the OpenMP threads.
+set_gnu_mkl()
+{
+  for dir in "$MKLROOT/lib/intel64" "$MKLROOT/lib"; do
+    if [ -n "$MKLROOT" ] && [ -e "$dir/libmkl_gf_lp64.so" ]; then
+      LIB_BLAS_LAPACK="-L$dir -Wl,-rpath,$dir -Wl,--no-as-needed -lmkl_gf_lp64 -lmkl_sequential -lmkl_core -lpthread -lm -ldl -fopenmp"
+      printf "Linking MKL from %s\n" "$dir"
+      return 0
+    fi
+  done
+  printf "${RED}\n==== Error: MKL for gfortran not found. Set MKLROOT first. ====${NC}\n\n" 1>&2
+  return 1
+}
+
 set_intelcc()
 {
   if command -v icx > /dev/null; then
@@ -228,6 +244,7 @@ modev=0
 STAB=""
 stabv=0
 HDF5_ENABLED=""
+MKL_ENABLED=""
 NO_INTERACTIVE=""
 NO_FALLBACK=""
 
@@ -251,6 +268,9 @@ while [ "$#" -gt "0" ]; do
     ;;
     HDF5)
       HDF5_ENABLED="1"
+    ;;
+    MKL)
+      MKL_ENABLED="1"
     ;;
     DEVEL|DEVELOPMENT)
       #DEVEL="1"
@@ -367,6 +387,9 @@ case $MACHINE in
     ALF_FC="$GNUCOMPILER"
     export ALF_Z2_BLAS_FLAGS="-fexternal-blas -ffp-contract=off"
     LIB_BLAS_LAPACK="-llapack -lblas -fopenmp"
+    if [ "${MKL_ENABLED}" = "1" ]; then
+      set_gnu_mkl || return 1
+    fi
     if [ "${HDF5_ENABLED}" = "1" ]; then
       set_hdf5_flags gcc gfortran g++ || return 1
     fi
