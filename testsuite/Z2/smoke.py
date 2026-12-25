@@ -39,6 +39,36 @@ def simulate(out, params, restart=None, error=None):
     return values
 
 
+def restart_in_place(root, params, first, full):
+    """Continue with ALF's own script in the directory of the first run."""
+    script = FILES/'Start/out_to_in.sh'
+    def run(name, text, keep=('confout_0', 'confout_z2.meta')):
+        out = root/name
+        shutil.copytree(first, out)
+        for path in out.glob('confout_*'):
+            if path.name not in keep:
+                path.unlink()
+        (out/'parameters').write_text(text)
+        subprocess.run(['bash', script], cwd=out, check=True, stdout=subprocess.PIPE)
+        proc = subprocess.run([ROOT/'Prog/ALF.out'], cwd=out, text=True, timeout=60,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return out, proc
+    out, proc = run('in_place', params)
+    assert proc.returncode == 0, proc.stdout
+    for name in ['confout_0', 'confout_z2.meta', *(f'{obs}_scal' for obs in NAMES)]:
+        assert (out/name).read_bytes() == (full/name).read_bytes(), name
+    assert 'not checked' not in (out/'info').read_text()
+    # Only the configuration, as for other ALF models: accepted with a note.
+    out, proc = run('no_meta', params, keep=('confout_0',))
+    assert proc.returncode == 0 and 'not checked' in (out/'info').read_text(), proc.stdout
+    assert (out/'confout_0').read_bytes() == (full/'confout_0').read_bytes()
+    # A failed check stops the run and keeps the stored record.
+    out, proc = run('in_place_wrong', params.replace('N_part=3', 'N_part=2'))
+    assert 'Incompatible checkpoint' in proc.stdout, proc.stdout
+    assert (out/'confout_z2.meta').read_bytes() == (first/'confout_z2.meta').read_bytes()
+    assert (out/'Ener_scal').read_bytes() == (first/'Ener_scal').read_bytes()
+
+
 def check(root,lattice,fields):
     params = (FILES/'Z2'/lattice/'parameters').read_text()
     full = simulate(root/'full',params)
@@ -53,6 +83,7 @@ def check(root,lattice,fields):
     last = simulate(root/'last',one,root/'first')
     assert full==[x+y for x,y in zip(first,last)]
     assert (root/'full/confout_0').read_bytes()==(root/'last/confout_0').read_bytes()
+    restart_in_place(root, one, root/'first', root/'full')
     meta = (root/'full/confout_z2.meta').read_text().split()
     assert meta==['Z2_H_v1',lattice.upper(),'3','3','3',str(fields),'4']
     assert 'Glob Acceptance' not in (root/'first/info').read_text()

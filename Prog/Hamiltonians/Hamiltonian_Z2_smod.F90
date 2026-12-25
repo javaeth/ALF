@@ -7,7 +7,7 @@ submodule (Hamiltonian_main) ham_Z2_smod
   use WaveFunction_mod, only: WF_alloc
   use Z2_observables_mod, only: setup_z2_obs,record_z2_obs
   use QMC_runtime_var
-  use Z2_NH_model_mod, only: make_bonds, make_trial
+  use Z2_NH_model_mod, only: make_bonds, make_trial, checkpoint_metadata
   use Predefined_Int, only: Predefined_Int_Ising_SUN
   use Z2_bond_mod, only: bond_logdet
   implicit none
@@ -139,41 +139,29 @@ contains
   end subroutine
 
   subroutine Hamiltonian_set_nsigma(Initial_field)
-    complex(rk), allocatable, intent(inout) :: Initial_field(:,:)
-    integer :: unit, ios
-    logical :: exists_txt, exists_h5
-    character(160) :: expected, actual
-    ! ALF's text configuration lacks dimensions. Validate before reading it.
-    write(expected,'(A,1X,A,5(1X,I0))') 'Z2_H_v1',trim(str_to_upper(Lattice_type)),L1,L2,N_part,size(bonds,2),Ltrot
-    inquire(file='confin_0',exist=exists_txt)
-    inquire(file='confin_0.h5',exist=exists_h5)
-    if (exists_txt.or.exists_h5) then
-      open(newunit=unit,file='confin_z2.meta',status='old',action='read',iostat=ios)
-      call require(ios==0,'Missing confin_z2.meta for restart')
-      read(unit,'(A)',iostat=ios) actual
-      close(unit)
-      call require(ios==0,'Unreadable confin_z2.meta')
-      call require(expected==actual,'Incompatible checkpoint metadata')
-    endif
-    call write_metadata(expected)
-    ! Leave Initial_field unallocated. Fields_in draws independent fair
-    ! Ising signs at every bond and slice after seeding, or restores a checkpoint.
-  end subroutine
-
-  subroutine write_metadata(record)
 #ifdef MPI
     use mpi
-    integer :: rank_id, ierr
+    integer :: ierr
 #endif
-    character(*), intent(in) :: record
-    integer :: unit
+    complex(rk), allocatable, intent(inout) :: Initial_field(:,:)
+    integer :: unit, rank_id
+    logical :: restart, found, matches
+    character(160) :: record
+    ! Leave Initial_field unallocated. Fields_in draws independent fair
+    ! Ising signs at every bond and slice after seeding, or restores a checkpoint.
+    rank_id=0
 #ifdef MPI
     call MPI_Comm_rank(Group_Comm,rank_id,ierr)
-    if (rank_id/=0) return
 #endif
-    open(newunit=unit,file='confout_z2.meta',status='replace',action='write')
-    write(unit,'(A)') trim(record)
-    close(unit)
+    if (rank_id/=0) return
+    write(record,'(A,1X,A,5(1X,I0))') 'Z2_H_v1',trim(str_to_upper(Lattice_type)),L1,L2,N_part,size(bonds,2),Ltrot
+    call checkpoint_metadata(record,restart,found,matches)
+    call require(matches,'Incompatible checkpoint metadata in confout_z2.meta or confin_z2.meta')
+    if (restart.and..not.found) then
+      open(newunit=unit,file='info',position='append',status='unknown')
+      write(unit,*) 'Restart without confout_z2.meta, dimensions of confin not checked'
+      close(unit)
+    endif
   end subroutine
 
   ! Ratio of open-time transfer weights. The +X boundaries are constant.

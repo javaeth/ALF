@@ -16,7 +16,7 @@ cp "Scripts_and_Parameters_files/Z2_NH/$lattice/parameters" Scripts_and_Paramete
 (cd "$run" && "$ALF_DIR/Prog/ALF.out" && "$ALF_DIR/Analysis/ana.out" Ener_scal Kin_scal Trans_scal Density_scal)
 ```
 
-The two-bin examples check the installation. For estimates, increase NBin and NSweep, discard warm-up with N_skip, and choose N_rebin from the autocorrelation time. In MPI mode use independent chains and a seed per rank. To resume, copy each `confout_<rank>` to `confin_<rank>`, keeping the .h5 suffix when present. Also copy `confout_z2.meta` to `confin_z2.meta`. Use a fresh directory, matching geometry, filling and slice count. Keep couplings, time step, Symm and FullExponential identical for a continuation. Text checkpoints do not record them.
+The two-bin examples check the installation. For estimates, increase NBin and NSweep, discard warm-up with N_skip, and choose N_rebin from the autocorrelation time. In MPI mode use independent chains and a seed per rank. To resume, run ALF's `out_to_in.sh` in the directory of the run and start ALF again, as for every other model. The run stops if geometry, filling or slice count differ from the record in `confout_z2.meta`, which stays in place. To continue in a new directory copy this file together with the `confin_<rank>` files. Without it the run starts, but the dimensions are not checked and `info` says so. Keep couplings, time step, Symm and FullExponential identical for a continuation. Text checkpoints do not record them.
 
 | Setting | Meaning |
 |---|---|

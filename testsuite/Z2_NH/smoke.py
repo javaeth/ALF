@@ -47,6 +47,36 @@ def simulate(run, params, restart=None, failure=None, corrupt=False):
     return a
 
 
+def restart_in_place(root, params, first, full):
+    """Continue with ALF's own script in the directory of the first run."""
+    script = INPUTS/'Start/out_to_in.sh'
+    def run(name, text, keep=('confout_0', 'confout_z2.meta')):
+        out = root/name
+        shutil.copytree(first, out)
+        for path in out.glob('confout_*'):
+            if path.name not in keep:
+                path.unlink()
+        (out/'parameters').write_text(text)
+        subprocess.run(['bash', script], cwd=out, check=True, stdout=subprocess.PIPE)
+        proc = subprocess.run([ROOT/'Prog/ALF.out'], cwd=out, text=True, timeout=60,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        return out, proc
+    out, proc = run('in_place', params)
+    assert proc.returncode == 0, proc.stdout
+    for name in ['confout_0', 'confout_z2.meta', *(f'{obs}_scal' for obs in NAMES)]:
+        assert (out/name).read_bytes() == (full/name).read_bytes(), name
+    assert 'not checked' not in (out/'info').read_text()
+    # Only the configuration, as for other ALF models: accepted with a note.
+    out, proc = run('no_meta', params, keep=('confout_0',))
+    assert proc.returncode == 0 and 'not checked' in (out/'info').read_text(), proc.stdout
+    assert (out/'confout_0').read_bytes() == (full/'confout_0').read_bytes()
+    # A failed check stops the run and keeps the stored record.
+    out, proc = run('in_place_wrong', params.replace('N_part=3', 'N_part=2'))
+    assert 'Incompatible checkpoint' in proc.stdout, proc.stdout
+    assert (out/'confout_z2.meta').read_bytes() == (first/'confout_z2.meta').read_bytes()
+    assert (out/'Ener_scal').read_bytes() == (first/'Ener_scal').read_bytes()
+
+
 def smoke(root, lattice):
     params = (INPUTS/'Z2_NH'/lattice/'parameters').read_text()
     original = simulate(root/'full', params)
@@ -94,6 +124,7 @@ def smoke(root, lattice):
     last = simulate(root/'last', one, root/'first')
     assert original == [a+b for a,b in zip(first,last)]
     assert (root/'full/confout_0').read_bytes() == (root/'last/confout_0').read_bytes()
+    restart_in_place(root, one, root/'first', root/'full')
     fields = 36 if lattice == 'Square' else 54
     assert (root/'full/confout_z2.meta').read_text().split()[-2:] == [str(fields),'4']
     free = simulate(root/'free', one.replace('Ham_h=', 'Ham_g=0.d0, Ham_h='))

@@ -6,7 +6,43 @@ module Z2_NH_model_mod
   private
   integer, parameter :: dp = kind(0.d0)
   public :: make_bonds, make_trial, assemble_kinetic, incident_fields, measure_midpoint
+  public :: checkpoint_metadata
 contains
+  ! ALF's text configurations lack dimensions. record describes the lattice and
+  ! the number of fields. Compare it with the record left by the run that wrote
+  ! the configuration, then store it. The file stays in place on a restart,
+  ! because out_to_in.sh renames only confout_<rank>. Earlier versions needed it
+  ! as confin_z2.meta, which is still read if there is no confout_z2.meta.
+  ! As the file is read and rewritten, call this on one MPI rank only.
+  subroutine checkpoint_metadata(record,restart,found,matches)
+    character(*), intent(in) :: record
+    logical, intent(out) :: restart,found,matches
+    character(16), parameter :: names(2)=[character(16) :: 'confout_z2.meta','confin_z2.meta']
+    character(160) :: stored
+    integer :: unit,ios,i
+    logical :: h5
+    found=.false.; matches=.true.
+    inquire(file='confin_0',exist=restart)
+    inquire(file='confin_0.h5',exist=h5)
+    restart=restart.or.h5
+    do i=1,2
+      if (found .or. .not.restart) exit
+      inquire(file=trim(names(i)),exist=found)
+      if (.not.found) cycle
+      stored=''
+      open(newunit=unit,file=trim(names(i)),status='old',action='read',iostat=ios)
+      if (ios==0) then
+        read(unit,'(A)',iostat=ios) stored
+        close(unit)
+      endif
+      matches=ios==0 .and. stored==record
+    enddo
+    if (.not.matches) return
+    open(newunit=unit,file='confout_z2.meta',status='replace',action='write')
+    write(unit,'(A)') trim(record)
+    close(unit)
+  end subroutine
+
   ! One orbital: ALF's matrix and cell indices coincide. Preserve parallel links.
   subroutine make_bonds(Latt, ndir, bonds, status, site_map)
     type(Lattice), intent(in) :: Latt
