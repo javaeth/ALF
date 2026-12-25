@@ -322,6 +322,11 @@ contains
     integer :: n,particles,j,info
     n=size(qr,1); particles=size(qr,2)
     G=0.d0; logabsdet=0.d0
+    if (particles==0) then
+      call identity(G)
+      status=dense_success
+      return
+    endif
     allocate(c(particles,particles),lu(particles,particles),pivot(particles),y(particles,n))
     c=matmul(transpose(ql),qr)
     lu=c

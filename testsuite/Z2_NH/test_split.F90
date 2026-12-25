@@ -2,7 +2,7 @@
 program test_split
   use Z2_NH_model_mod, only: assemble_kinetic
   use Z2_NH_split_mod
-  use Dense_projector_mod, only: slice_exp,thin_qr
+  use Dense_projector_mod, only: slice_exp,thin_qr,project
   implicit none
   integer, parameter :: dp=kind(0.d0),n=6,nb=9
   ! Six-site ring, two chords and one parallel link.
@@ -18,6 +18,7 @@ program test_split
     call slices
     do b=0,n,3
       call updates(b)
+      call midpoint(b)
     enddo
   enddo
   print *,'bond splitting checks passed'
@@ -90,6 +91,28 @@ contains
       logdet=logdet+log(abs(c(k,k)))
     enddo
     W=matmul(right,x)
+  end subroutine
+  ! Projection of a four-slice history against the dense projector.
+  subroutine midpoint(p)
+    integer, intent(in) :: p
+    integer :: history(2*nb,4),t,interval
+    real(dp) :: trial(n,p),B(n,n,4),G(n,n),G2(n,n),value,value2
+    trial=0
+    do t=1,p
+      trial(t,t)=1
+    enddo
+    do t=1,4
+      history(:,t)=cshift(z,t)
+      call split_factors(history(:,t),0.2_dp*coupling/splitting,factor)
+      B(:,:,t)=dense_slice(factor,splitting)
+    enddo
+    call project(B,trial,2,value2,G2,status)
+    call check(status==0,'dense midpoint')
+    do interval=1,3
+      call split_project(history,bonds,0.2_dp*coupling/splitting,splitting,interval,trial,value,G,status)
+      call check(status==0,'bond-product midpoint')
+      call check(abs(value-value2)<1.e-12_dp.and.maxval(abs(G-G2))<1.e-12_dp,'midpoint Green function')
+    enddo
   end subroutine
   subroutine updates(p)
     integer, intent(in) :: p
