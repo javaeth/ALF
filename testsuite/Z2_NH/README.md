@@ -26,6 +26,7 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 | Ham_g, Ham_h | Omit `Ham_g` for unit hopping. Set `Ham_h` to a positive transverse field in hopping units. |
 | L1, L2 | Both ≥2. Length-two directions retain parallel links, each with its own pair of fields. |
 | N_part | Required particle count per spin between zero and N. The first N_part sites are doubly occupied in both trial states, with each link spin in +X. This fixes every Gauss eigenvalue to +1. |
+| Nwrap | In `&VAR_QMC`, number of slices after which the propagated W is rebuilt from scratch, default 10. See [orbital stabilization](#orbital-stabilization). |
 | Dtau, Theta | Positive step and projection length per side. Theta/Dtau must be integral. The total evolution is 2 Theta, with one midpoint measurement per sweep. |
 | Projector, N_SUN, Ltau | Use T, 2, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
 | Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
@@ -37,24 +38,32 @@ See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for
 
 Each sweep visits every directed field at each time slice in sequence. It proposes a single sign flip with probability 1/2 at each visit. Sampling requires **h > 0** because a single flip cannot connect the allowed static histories at h=0. At small positive h, track midpoint signs and compare independent starts to detect freezing. The exact fixed-history evaluator still accepts h=0.
 
-For positive h each sweep caches slice matrices, QR-stabilized left suffixes and a rolling right prefix. A local proposal that passes the gauge test obtains the determinant ratio from a [low-rank update](#local-updates-with-the-bond-product), or with `FullExponential` from one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices after the scan. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
+For positive h each sweep stores QR-stabilized left suffixes and advances a rolling right prefix. A local proposal that passes the gauge test obtains the determinant ratio from a [low-rank update](#local-updates-with-the-bond-product), or with `FullExponential` from one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices after the scan. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
 
 ## Orbital stabilization
 
-The sampler orthogonalizes the occupied orbitals after every slice. There is
-no setting for this interval. `OrbitalQRInterval` accepted only the value 1 and
-was removed, together with the `Nwrap=1` accepted in older files. Delete both
-from existing parameter files, otherwise the run stops at start-up.
+With the bond product the sampler propagates W = R (Lᵀ B R)⁻¹ Lᵀ through the
+slices, like ALF wraps its Green function. L and R are the occupied orbitals
+from later and earlier slices. Moving on by one slice gives
 
-The standard Hermitian Z2 sampler propagates a Green function and uses
-`Nwrap` to determine when to reconstruct it. Here a single sign affects a
-generally dense slice matrix. For a local proposal the sampler compares
-the squared determinants of Lᵀ B′ R and Lᵀ B R, with L and R the occupied
-orbitals propagated from later and earlier slices. It orthogonalizes these
-bases by QR after each slice. The common triangular factors cancel in this
-ratio. Absolute log determinants retain their scales. The sampler constructs
-the midpoint Green function separately for measurements. No Green function
-is propagated through the local scan.
+    W(t+1) = B(t) W(t) B(t+1)⁻¹
+
+because R(t+1) = B(t) R(t) and L(t)ᵀ = L(t+1)ᵀ B(t+1). B and its inverse act
+through their bond factors, so this costs O(N Nb). Every `Nwrap` slices the
+sampler orthogonalizes L and R by QR and rebuilds W from them. No term is
+dropped, so `Nwrap` affects rounding only. W does not depend on the scale of L
+and R, and only changes of log|det| enter the acceptance.
+
+`info` lists the deviation of the propagated W from each rebuilt one as
+Precision Green, including a final check after the last slice. Check it when
+changing Dtau, the lattice or the couplings, and reduce `Nwrap` if the maximum
+is not small. As a guide keep Nwrap·Dtau at about one or below. For Δτ = 0.1 and
+g = h = 1 at half filling the maximum was below 1e-10 with `Nwrap=10` and below
+1e-9 with `Nwrap=20` on square and triangular lattices up to L = 12.
+
+`FullExponential` does not propagate W. It orthogonalizes after every slice and
+ignores `Nwrap`. The setting `OrbitalQRInterval` no longer exists. Delete it from
+existing parameter files, otherwise the run stops at start-up.
 
 See [initial gauge histories](../Z2/README.md#initial-gauge-histories) for
 seed handling and restarts. The [square](../../Scripts_and_Parameters_files/Z2_NH/Square/parameters)
@@ -127,13 +136,13 @@ The product with the transverse field is the same symmetric step for both settin
 
 A field enters the slice once (asymmetric) or twice (symmetric). A flip changes B by U D Vᵀ of rank r = 2 or 4. The sampler keeps W = R (Lᵀ B R)⁻¹ Lᵀ for the current slice, where L and R are the orthonormal bases from later and earlier slices. The determinant ratio is det(1 + D Vᵀ W U), an r×r determinant. After acceptance the Woodbury formula updates W. Both steps cost of order N², and no term is truncated. Building U and V costs O(r Nb).
 
-W is rebuilt from scratch at every slice. `info` lists the deviation of the updated W from the rebuilt one as Precision Green.
+W is carried to the next slice and rebuilt every `Nwrap` slices, see [orbital stabilization](#orbital-stabilization).
 
 ### Checks
 
-* `test_split` compares both products with separately exponentiated bonds, verifies the order of the error per slice, and compares ratios and W with direct evaluation at zero, half and full filling.
+* `test_split` compares both products with separately exponentiated bonds, verifies the order of the error per slice, and compares ratios, the updated W and the wrapped W with direct evaluation at zero, half and full filling.
 * `test_cycles` enumerates all two-slice histories. Its anchors come from `split_reference.py`, which evolves the many-body state on the full gauge-field space without determinants.
-* `test_balance` replays a cached sweep against full rebuilds for every splitting and screening mode.
+* `test_balance` replays a cached sweep against full rebuilds for every splitting, screening mode and `Nwrap` from 1 to 5.
 * `smoke.py` checks the default, the restarts and that the three settings differ.
 * `chains.py` compares Monte Carlo runs on a 2×2 square with `split_reference.py` for both products.
 

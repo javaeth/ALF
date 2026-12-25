@@ -28,7 +28,7 @@ module Z2_NH_split_mod
   integer, parameter :: dp=kind(0.d0)
   integer, parameter, public :: full_exponential=0, asymmetric_bonds=1, symmetric_bonds=2
   public :: split_move, split_factors, times_slice, split_environment, split_propose, split_commit
-  public :: orthonormalize, split_project
+  public :: orthonormalize, split_project, split_wrap
 
   ! Bond factors of the current slice and scratch space of the last proposal.
   type split_move
@@ -78,24 +78,28 @@ contains
     enddo
   end subroutine
 
-  ! Multiply x from the right by one slice: B ('B') or its transpose ('T').
+  ! Multiply x from the right by one slice: B ('B'), its transpose ('T') or its
+  ! inverse ('I'). Every bond factor has determinant one, so its inverse only
+  ! changes the sign of theta.
   pure subroutine times_slice(x,bonds,factor,splitting,op)
     real(dp), intent(inout) :: x(:,:)
     integer, intent(in) :: bonds(:,:),splitting
     real(dp), intent(in) :: factor(:,:)
     character, intent(in) :: op
     integer :: k,nb,pass
+    real(dp) :: s
     nb=size(bonds,2)
+    s=merge(-1._dp,1._dp,op=='I')
     do pass=1,splitting
-      ! B = F_1 .. F_nb (F_nb .. F_1). The transpose reverses the order, which
-      ! only matters for the asymmetric product.
+      ! B = F_1 .. F_nb (F_nb .. F_1). Transpose and inverse reverse the order,
+      ! which only matters for the asymmetric product.
       if ((pass==1).eqv.(op=='B'.or.splitting==symmetric_bonds)) then
         do k=1,nb
-          call times_factor(x,bonds(1,k),bonds(2,k),factor(:,k),op=='T')
+          call times_factor(x,bonds(1,k),bonds(2,k),factor(:,k)*[1._dp,s,s],op=='T')
         enddo
       else
         do k=nb,1,-1
-          call times_factor(x,bonds(1,k),bonds(2,k),factor(:,k),op=='T')
+          call times_factor(x,bonds(1,k),bonds(2,k),factor(:,k)*[1._dp,s,s],op=='T')
         enddo
       endif
     enddo
@@ -114,10 +118,10 @@ contains
   end subroutine
 
   ! Midpoint Green function and log|det| of a complete history of an even
-  ! number of slices. With gauss_site the ket fields around this site are
+  ! number of slices, with a QR after every interval slices. With gauss_site the ket fields around this site are
   ! reversed and its row changes sign after the last ket slice.
-  subroutine split_project(z,bonds,theta,splitting,P,logdet,G,status,gauss_site)
-    integer, intent(in) :: z(:,:),bonds(:,:),splitting
+  subroutine split_project(z,bonds,theta,splitting,interval,P,logdet,G,status,gauss_site)
+    integer, intent(in) :: z(:,:),bonds(:,:),splitting,interval
     real(dp), intent(in) :: theta,P(:,:)
     real(dp), intent(out) :: logdet,G(:,:)
     integer, intent(out) :: status
@@ -141,7 +145,7 @@ contains
         endif
         call split_factors(field,theta,factor)
         call times_slice(x,bonds,factor,splitting,merge('T','B',side==1))
-        call orthonormalize(x,scale(side),err(side))
+        if (mod(k,interval)==0.or.k==m) call orthonormalize(x,scale(side),err(side))
         if (err(side)/=dense_success) exit
       enddo
       if (side==1) then
@@ -158,6 +162,18 @@ contains
     if (status/=dense_success) return
     call overlap_green(bra,ket,logdet,G,status)
     logdet=logdet+sum(scale)
+  end subroutine
+
+  ! W of slice t becomes W of slice t+1, W -> B_t W B_(t+1)^-1, as ALF wraps its
+  ! Green function. old and new hold the factors of B_t and B_(t+1).
+  subroutine split_wrap(W,bonds,old,new,splitting)
+    real(dp), intent(inout) :: W(:,:)
+    integer, intent(in) :: bonds(:,:),splitting
+    real(dp), intent(in) :: old(:,:),new(:,:)
+    W=transpose(W)
+    call times_slice(W,bonds,old,splitting,'T')
+    W=transpose(W)
+    call times_slice(W,bonds,new,splitting,'I')
   end subroutine
 
   ! W = R (L^T B R)^-1 L^T and log|det(L^T B R)| from scratch, bra=L^T, ket=R^T.

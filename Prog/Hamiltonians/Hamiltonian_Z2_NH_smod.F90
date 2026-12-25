@@ -97,9 +97,10 @@ contains
     Thtrot=nint(steps)
     call require(abs(real(Thtrot,rk)-steps)<=64*epsilon(steps)*max(1._rk,steps),'Theta/Dtau must be integral')
     Ltrot=2*Thtrot
-    ! The occupied orbitals are orthogonalized after every slice. No running
-    ! Green function is wrapped. ALF's value 0 means that Nwrap is not set.
-    call require(get_Nwrap()==0,'Nwrap has no effect here, remove it from VAR_QMC')
+    ! Slices between rebuilds of the wrapped W, as in ALF. The value 0 means
+    ! that Nwrap is not set.
+    if (get_Nwrap()==0) call set_Nwrap(10)
+    call require(get_Nwrap()>0,'Require positive Nwrap')
     call require(get_Ltau()==0,'Require Ltau=0')
     call require(get_NSweep()>0 .and. get_NBin()>0,'Require positive NSweep and NBin')
     call require(get_LOBS_ST()==0 .and. get_LOBS_EN()==0,'Use default LOBS_ST=LOBS_EN=0 for midpoint')
@@ -141,6 +142,7 @@ contains
         write(unit_info,*) 'Hopping slice: full exponential, no bond splitting, Symm ignored'
       else
         write(unit_info,*) 'Symm. decomp of the hopping bonds',Symm
+        write(unit_info,*) 'Nwrap, slices between rebuilds',get_Nwrap()
       endif
       write(unit_info,*) 'g, h, Dtau, Theta',Ham_g,Ham_h,Dtau,Theta
       write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Thtrot,get_NSweep(),get_NBin()
@@ -196,7 +198,7 @@ contains
     allocate(z(dense_field_count(),Ltrot),green(Ndim,Ndim))
     call require(all(abs(real(nsigma%f,rk))==1._rk .and. aimag(nsigma%f)==0._rk),'Expected real Ising signs')
     z=nint(real(nsigma%f,rk))
-    call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,splitting=splitting)
+    call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,splitting=splitting,interval=get_Nwrap())
     call require(status==0,'Initial or restarted history has zero weight or failed factorization')
   end subroutine
 
@@ -204,7 +206,7 @@ contains
     complex(rk), intent(out) :: GR(:,:,:)
     integer :: status
     call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,gauge_screen=GaugeScreen, &
-               splitting=splitting)
+               splitting=splitting,interval=get_Nwrap())
     call require(status==0,'Numerical failure in projector sweep')
     nsigma%f=cmplx(z,0,kind=rk)
     GR(:,:,1)=cmplx(green,0._rk,kind=rk)
@@ -231,7 +233,7 @@ contains
     probe_site=mod(probe_site,Ndim)+1
     allocate(work(Ndim,Ndim))
     call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,inserted,work,status,gauss_site=probe_site, &
-                          splitting=splitting)
+                          splitting=splitting,interval=get_Nwrap())
     call require(status==0,'Gauss insertion failed')
     gauss=exp(inserted-log_weight)
     call record_z2_obs(Obs_scal,latt,cell%N_coord,bonds,displacement,z(:,Ntau:Ntau+1),Ham_h*Dtau, &

@@ -93,7 +93,9 @@ program test_balance
   call sweep(z,bonds,coupling,0._dp,dt,P,logweight,green,status,injected_draw)
   call check(status==2.and.position==0.and.all(z==1),'reject h=0 before sampling')
   do i=0,5
-    call check_cached_sweep(i>2,mod(i,3))   ! every screening mode and splitting
+    do j=1,5   ! every screening mode, splitting and rebuild interval of four slices
+      call check_cached_sweep(i>2,mod(i,3),j)
+    enddo
   enddo
 contains
   ! Independent full-history calculation of the factorized acceptance.
@@ -130,12 +132,12 @@ contains
     enddo
   end subroutine
 
-  subroutine check_cached_sweep(screen,splitting)
+  subroutine check_cached_sweep(screen,splitting,interval)
     ! Drive a noncommuting, two-particle history through every local proposal.
     ! Replay the same draws with the original full midpoint determinant.
     use Z2_NH_sampling_mod, only: metropolis_accept
     logical, intent(in) :: screen
-    integer, intent(in) :: splitting
+    integer, intent(in) :: splitting,interval
     logical :: accepted
     integer :: edges(2,3),initial(6,4),ref(6,4),proposal(6,4),field,slice,rc,naccept
     real(dp) :: trial(3,2),gr(3,3),refgr(3,3),lw,lw2,oldrel,newrel
@@ -169,10 +171,11 @@ contains
     enddo
     call check(naccept>0.and.naccept<24,'both outcomes exercised')
     position=0
-    call sweep(initial,edges,coupling,positive_h,dt,trial,lw,gr,rc,injected_draw,gauge_screen=screen,splitting=splitting)
+    call sweep(initial,edges,coupling,positive_h,dt,trial,lw,gr,rc,injected_draw,gauge_screen=screen,splitting=splitting, &
+               interval=interval)
     call check(rc==0.and.position==ndraws,'cached draw order')
     call check(all(initial==ref),'cached trajectory matches full rebuild')
-    call evaluate_history(ref,edges,coupling,positive_h,dt,trial,lw2,refgr,rc,splitting=splitting)
+    call evaluate_history(ref,edges,coupling,positive_h,dt,trial,lw2,refgr,rc,splitting=splitting,interval=interval)
     call check(rc==0.and.lw==lw2.and.all(gr==refgr),'identical midpoint after cached sweep')
   end subroutine
 

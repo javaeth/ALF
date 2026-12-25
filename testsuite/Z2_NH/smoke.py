@@ -64,7 +64,11 @@ def smoke(root, lattice):
     assert float(re.search(r'Precision Green.*:\s+\S+\s+(\S+)', info)[1]) < 1e-10
     assert 'Glob Acceptance' not in (root/'first/info').read_text()
     simulate(root/'default', one.replace('GaugeScreen=.true.,', '').replace(', Symm=.true.', ''))
-    simulate(root/'bad_wrap', one.replace(' NSweep=', ' Nwrap=10, NSweep='), failure='Nwrap has no effect')
+    # The rebuild interval changes rounding only. Four slices cover all cases.
+    for wrap in (1, 3, 10):
+        simulate(root/f'wrap{wrap}', one.replace(' NSweep=', f' Nwrap={wrap}, NSweep='))
+        assert (root/f'wrap{wrap}/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
+    simulate(root/'bad_wrap', one.replace(' NSweep=', ' Nwrap=-1, NSweep='), failure='Require positive Nwrap')
     assert 'Local gauge screening enabled T' in ' '.join((root/'default/info').read_text().split())
     for name in ['confout_0', 'confout_z2.meta', *(f'{obs}_scal' for obs in NAMES)]:
         assert (root/'default'/name).read_bytes() == (root/'first'/name).read_bytes()

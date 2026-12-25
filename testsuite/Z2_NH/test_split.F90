@@ -68,6 +68,12 @@ contains
     call times_slice(B,bonds,f,scheme,'B')
     call times_slice(Bt,bonds,f,scheme,'T')
     call check(maxval(abs(Bt-transpose(B)))<1.e-15_dp,'transposed slice')
+    Bt=B
+    call times_slice(Bt,bonds,f,scheme,'I')
+    do k=1,n
+      Bt(k,k)=Bt(k,k)-1
+    enddo
+    call check(maxval(abs(Bt))<1.e-14_dp,'inverse slice')
   end function
   ! W and log|det(L^T B R)| from dense products and Gauss elimination.
   subroutine direct(left,B,right,W,logdet)
@@ -89,7 +95,7 @@ contains
     integer, intent(in) :: p
     type(split_move) :: move
     real(dp) :: left(n,p),right(n,p),bra(p,n),ket(p,n),slice(n,n),W(n,n),W2(n,n),old,new,ratio,theta,scale
-    integer :: a,edge,pair(2),trial(2*nb)
+    integer :: a,edge,pair(2),trial(2*nb),pivot(n)
     theta=0.2_dp*coupling/splitting
     left=r(:,1:p); right=r(:,n-p+1:n)+0.3_dp*r(:,1:p); scale=0
     if (p>0) then
@@ -122,6 +128,19 @@ contains
       call check(maxval(abs(W-W2))<1.e-11_dp*max(1._dp,maxval(abs(W2))),'updated environment')
       old=new
     enddo
+    ! Wrap to the next slice, with the last slice as B_t and z as B_(t+1).
+    call split_factors(z,theta,factor)
+    call split_wrap(W,bonds,move%factor,factor,splitting)
+    slice=dense_slice(move%factor,splitting)
+    right=matmul(slice,right)
+    slice=dense_slice(factor,splitting)
+    ! L_t^T = L_(t+1)^T B_(t+1), so solve for L_(t+1).
+    slice=transpose(slice)
+    call dgesv(n,p,slice,n,pivot,left,n,status)
+    call check(status==0.or.p==0,'next bra')
+    slice=dense_slice(factor,splitting)
+    call direct(left,slice,right,W2,new)
+    call check(maxval(abs(W-W2))<1.e-11_dp*max(1._dp,maxval(abs(W2))),'wrapped environment')
   end subroutine
   subroutine check(ok,message)
     logical, intent(in) :: ok

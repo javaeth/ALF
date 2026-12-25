@@ -4,7 +4,7 @@ module Z2_NH_sampling_mod
   use Dense_projector_mod, only: projector_threads, slice_exp, project, thin_qr, slice_logdet
   use Z2_NH_model_mod, only: assemble_kinetic
   use Z2_NH_split_mod, only: split_move,split_factors,times_slice,split_environment,split_propose, &
-    split_commit,orthonormalize,split_project,full_exponential
+    split_commit,orthonormalize,split_project,split_wrap,full_exponential
   use Random_Wrap, only: ranf_wrap
   use Control, only: Control_upgrade,Control_PrecisionG
   implicit none
@@ -73,7 +73,7 @@ contains
     status=0
   end subroutine gauge_log_weight
 
-  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,gauss_site,splitting)
+  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,gauss_site,splitting,interval)
     integer, intent(in) :: z(:,:),bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
     real(dp), intent(out) :: logW,G(:,:)
@@ -81,10 +81,11 @@ contains
     integer, intent(out) :: status
     integer, optional, intent(in) :: gauss_site
     integer, optional, intent(in) :: splitting   ! default full_exponential
+    integer, optional, intent(in) :: interval    ! slices between QRs, default 1, bond product only
     real(dp), allocatable, optional, intent(out) :: slices(:,:,:)   ! full exponential only
     real(dp), allocatable :: K(:,:),B(:,:,:)
     real(dp) :: loggauge,logdet,loglinks
-    integer :: scheme,n,nt,t,err(size(z,2)),edge
+    integer :: scheme,n,nt,t,err(size(z,2)),edge,nwrap
     integer, allocatable :: ket(:,:)
     G=0._dp; logW=ieee_value(0._dp,ieee_negative_inf); status=2
     n=size(P,1); nt=size(z,2)
@@ -106,8 +107,10 @@ contains
     scheme=full_exponential
     if (present(splitting)) scheme=splitting
     if (scheme/=full_exponential) then
-      if (.not.ieee_is_finite(coupling)) return
-      call split_project(z,bonds,dt*coupling/scheme,scheme,P,logdet,G,status,gauss_site)
+      nwrap=1
+      if (present(interval)) nwrap=interval
+      if (nwrap<1 .or. .not.ieee_is_finite(coupling)) return
+      call split_project(z,bonds,dt*coupling/scheme,scheme,nwrap,P,logdet,G,status,gauss_site)
       call finish
       return
     endif
@@ -162,7 +165,7 @@ contains
 
   ! Optional injected open-unit draws make proposal sequences reproducible in tests.
   ! All sampler state is explicit; production RNG and counters remain owned by ALF.
-  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,gauge_screen,splitting)
+  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,gauge_screen,splitting,interval)
     integer, intent(inout) :: z(:,:)
     integer, intent(in) :: bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
@@ -171,12 +174,13 @@ contains
     procedure(uniform_draw), optional :: uniform
     logical, optional, intent(in) :: gauge_screen
     integer, optional, intent(in) :: splitting   ! default full_exponential
+    integer, optional, intent(in) :: interval    ! slices between rebuilds of W, default 1
     integer, allocatable :: candidate(:,:)
     real(dp), allocatable :: slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:)
-    ! Bond product: transposed orbitals L^T for each slice and R^T, and W.
-    real(dp), allocatable :: bra(:,:,:),ket(:,:),W(:,:),fresh(:,:)
+    ! Bond product: transposed orbitals, L^T at each rebuild and the rolling R^T.
+    real(dp), allocatable :: bra(:,:,:),row(:,:),ket(:,:),W(:,:),previous(:,:)
     type(split_move) :: move
-    integer :: a,t,nt,n,particles,code,delta_kinks,scheme
+    integer :: a,t,nt,n,particles,code,delta_kinks,scheme,nwrap
     real(dp) :: u
     real(dp) :: scale,current,trial,loggauge,links
     real(dp) :: logtanh,gate,logu,theta,logdet,newdet
@@ -189,9 +193,12 @@ contains
     if (present(splitting)) scheme=splitting
     split=scheme/=full_exponential
     theta=dt*coupling/max(1,scheme)
+    nwrap=1
+    if (present(interval)) nwrap=interval
+    if (nwrap<1) return
     ! Recompute old state; reject malformed/zero-weight restarts before any move.
     if (split) then
-      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,splitting=scheme)
+      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,splitting=scheme,interval=nwrap)
     else
       call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,slices=slices)
     endif
@@ -203,15 +210,18 @@ contains
     n=size(P,1); particles=size(P,2); nt=size(z,2)
     scale=0._dp
     if (split) then
-      allocate(move%factor(3,size(bonds,2)),W(n,n),fresh(n,n),bra(particles,n,nt))
+      allocate(move%factor(3,size(bonds,2)),W(n,n),bra(particles,n,(nt-1)/nwrap+1))
       ket=transpose(P)
-      bra(:,:,nt)=ket
-      do t=nt,2,-1
-        bra(:,:,t-1)=bra(:,:,t)
+      row=ket
+      do t=nt,1,-1
+        ! W is rebuilt at slices 1, 1+nwrap, 1+2*nwrap, ...
+        if (mod(t-1,nwrap)==0) then
+          call orthonormalize(row,scale,status)
+          if (status/=0) return
+          bra(:,:,(t-1)/nwrap+1)=row
+        endif
         call split_factors(z(:,t),theta,move%factor)
-        call times_slice(bra(:,:,t-1),bonds,move%factor,scheme,'B')
-        call orthonormalize(bra(:,:,t-1),scale,status)
-        if (status/=0) return
+        if (t>1) call times_slice(row,bonds,move%factor,scheme,'B')
       enddo
     else
       allocate(left(n,particles,nt),right(n,particles),K(n,n),proposed(n,n))
@@ -227,8 +237,13 @@ contains
     scale=0._dp
     do t=1,nt
       if (split) then
+        if (t>1) previous=move%factor
         call split_factors(z(:,t),theta,move%factor)
-        call split_environment(bra(:,:,t),bonds,move%factor,scheme,ket,W,logdet,status)
+        if (t>1) call split_wrap(W,bonds,previous,move%factor,scheme)
+        if (mod(t-1,nwrap)==0) then
+          call orthonormalize(ket,scale,status)
+          if (status==0) call rebuild(bra(:,:,(t-1)/nwrap+1),t>1)
+        endif
       else
         call slice_logdet(left(:,:,t),slices(:,:,t),right,logdet,status)
       endif
@@ -306,13 +321,9 @@ contains
         endif
       enddo
       if (split) then
-        ! W restarts from scratch at each slice. Report the drift of the updates.
-        call split_environment(bra(:,:,t),bonds,move%factor,scheme,ket,fresh,logdet,status)
+        if (t==nt) call rebuild(transpose(P),.true.)   ! check the last interval
         if (status/=0) return
-        call Control_PrecisionG(cmplx(fresh,0._dp,dp),cmplx(W,0._dp,dp),n)
         call times_slice(ket,bonds,move%factor,scheme,'T')
-        call orthonormalize(ket,scale,status)
-        if (status/=0) return
       else
         if (t==nt.or.particles==0) cycle
         right=matmul(slices(:,:,t),right)
@@ -321,7 +332,7 @@ contains
       endif
     enddo
     if (split) then
-      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,splitting=scheme)
+      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,splitting=scheme,interval=nwrap)
       return
     endif
     ! Recompute the midpoint from the final accepted slices.
@@ -331,6 +342,17 @@ contains
     if (status/=0) return
     logW=loggauge+2._dp*trial
   contains
+    ! Replace W by its value from scratch. Report the drift of the updated and
+    ! wrapped W. logdet refers to the new orbitals. Only its changes matter.
+    subroutine rebuild(bra_t,compare)
+      real(dp), intent(in) :: bra_t(:,:)
+      logical, intent(in) :: compare
+      real(dp) :: drifted(n,n)
+      drifted=W
+      call split_environment(bra_t,bonds,move%factor,scheme,ket,W,logdet,status)
+      if (status==0.and.compare) call Control_PrecisionG(cmplx(W,0._dp,dp),cmplx(drifted,0._dp,dp),n)
+    end subroutine
+
     subroutine draw(value)
       real(dp), intent(out) :: value
       if (present(uniform)) then
