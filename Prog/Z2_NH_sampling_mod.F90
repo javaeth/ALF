@@ -201,6 +201,7 @@ contains
     ! Sweep-local cache. The suffix contains only unvisited slices. The
     ! rolling prefix is advanced exactly once with the final accepted B_t.
     n=size(P,1); particles=size(P,2); nt=size(z,2)
+    scale=0._dp
     if (split) then
       allocate(move%factor(3,size(bonds,2)),W(n,n),fresh(n,n),bra(particles,n,nt))
       ket=transpose(P)
@@ -216,7 +217,6 @@ contains
       allocate(left(n,particles,nt),right(n,particles),K(n,n),proposed(n,n))
       left(:,:,nt)=P
       right=P
-      scale=0._dp
       do t=nt-1,1,-1
         if (particles==0) exit
         left(:,:,t)=matmul(transpose(slices(:,:,t+1)),left(:,:,t+1))
