@@ -18,6 +18,8 @@ cp "Scripts_and_Parameters_files/Z2_NH/$lattice/parameters" Scripts_and_Paramete
 
 The two-bin examples check the installation. For estimates, increase NBin and NSweep, discard warm-up with N_skip, and choose N_rebin from the autocorrelation time. In MPI mode use independent chains and a seed per rank. To resume, run ALF's `out_to_in.sh` in the directory of the run and start ALF again, as for every other model. The run stops if geometry, filling or slice count differ from the record in `confout_z2.meta`, which stays in place. To continue in a new directory copy this file together with the `confin_<rank>` files. Without it the run starts, but the dimensions are not checked and `info` says so. Keep couplings, time step, Symm and FullExponential identical for a continuation. Text checkpoints do not record them.
 
+To run several parameter sets in one job, for example a scan in h, configure ALF with `PARALLEL_PARAMS`. The run directory holds `seeds`, a `parameters` file with `mpi_per_parameter_set` in `&VAR_TEMP`, and one directory `Temp_<n>` with a complete `parameters` file for each set. The number of MPI ranks is the number of sets times `mpi_per_parameter_set`. Each set writes its output and its `confout_z2.meta` to `Temp_<n>`. Restart with `out_to_in_temper.sh` from `Scripts_and_Parameters_files/Start_Tempering`. Parallel tempering is not supported.
+
 | Setting | Meaning |
 |---|---|
 | GaugeScreen | In `&VAR_Z2_NH`, the default `.true.` tests the local gauge factor before computing the fermion determinant. Use `.false.` to reproduce the original joint Metropolis rule. |

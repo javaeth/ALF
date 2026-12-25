@@ -13,24 +13,25 @@ contains
   ! the configuration, then store it. The file stays in place on a restart,
   ! because out_to_in.sh renames only confout_<rank>. Earlier versions needed it
   ! as confin_z2.meta, which is still read if there is no confout_z2.meta.
-  ! As the file is read and rewritten, call this on one MPI rank only.
-  subroutine checkpoint_metadata(record,restart,found,matches)
-    character(*), intent(in) :: record
+  ! As the file is read and rewritten, call this on one MPI rank only. dir is
+  ! the directory of the run, empty or with a trailing slash.
+  subroutine checkpoint_metadata(dir,record,restart,found,matches)
+    character(*), intent(in) :: dir,record
     logical, intent(out) :: restart,found,matches
     character(16), parameter :: names(2)=[character(16) :: 'confout_z2.meta','confin_z2.meta']
     character(160) :: stored
     integer :: unit,ios,i
     logical :: h5
     found=.false.; matches=.true.
-    inquire(file='confin_0',exist=restart)
-    inquire(file='confin_0.h5',exist=h5)
+    inquire(file=trim(dir)//'confin_0',exist=restart)
+    inquire(file=trim(dir)//'confin_0.h5',exist=h5)
     restart=restart.or.h5
     do i=1,2
       if (found .or. .not.restart) exit
-      inquire(file=trim(names(i)),exist=found)
+      inquire(file=trim(dir)//trim(names(i)),exist=found)
       if (.not.found) cycle
       stored=''
-      open(newunit=unit,file=trim(names(i)),status='old',action='read',iostat=ios)
+      open(newunit=unit,file=trim(dir)//trim(names(i)),status='old',action='read',iostat=ios)
       if (ios==0) then
         read(unit,'(A)',iostat=ios) stored
         close(unit)
@@ -38,7 +39,7 @@ contains
       matches=ios==0 .and. stored==record
     enddo
     if (.not.matches) return
-    open(newunit=unit,file='confout_z2.meta',status='replace',action='write')
+    open(newunit=unit,file=trim(dir)//'confout_z2.meta',status='replace',action='write')
     write(unit,'(A)') trim(record)
     close(unit)
   end subroutine

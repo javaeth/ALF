@@ -71,6 +71,21 @@ contains
     endif
   end subroutine
 
+  ! Directory of this simulation: Temp_<n>/ with parallel parameters, else empty.
+  function run_directory() result(dir)
+#ifdef PARALLEL_PARAMS
+    use mpi
+    integer :: rank_all,size_group,ierr
+#endif
+    character(32) :: dir
+    dir=''
+#ifdef PARALLEL_PARAMS
+    call MPI_Comm_rank(MPI_COMM_WORLD,rank_all,ierr)
+    call MPI_Comm_size(Group_Comm,size_group,ierr)
+    write(dir,'(A,I0,A)') 'Temp_',rank_all/size_group,'/'
+#endif
+  end function
+
   subroutine Ham_Set()
 #ifdef MPI
     use mpi
@@ -80,8 +95,8 @@ contains
     integer :: rank_id, status, unit_info
     real(rk) :: steps
     call read_parameters()
-#ifdef TEMPERING
-    call require(.false.,'Tempering and parallel parameter mode are unsupported')
+#if defined(TEMPERING) && !defined(PARALLEL_PARAMS)
+    call require(.false.,'Parallel tempering is unsupported')
 #endif
     call require(str_to_upper(Model)=='Z2_NH','Model must be Z2_NH')
     call require(str_to_upper(Lattice_type)=='SQUARE' .or. str_to_upper(Lattice_type)=='TRIANGULAR', &
@@ -134,7 +149,7 @@ contains
     call MPI_Comm_rank(Group_Comm,rank_id,ierr)
 #endif
     if (rank_id==0) then
-      open(newunit=unit_info,file='info',position='append',status='unknown')
+      open(newunit=unit_info,file=trim(run_directory())//'info',position='append',status='unknown')
       write(unit_info,*) 'Z2_NH dense projector ',trim(Lattice_type),L1,L2
       write(unit_info,*) 'Sites, bonds, fields (>,< per bond)',Ndim,size(bonds,2),dense_field_count()
       write(unit_info,*) 'Local gauge screening enabled',GaugeScreen
@@ -172,10 +187,10 @@ contains
 #endif
     if (rank_id/=0) return
     write(record,'(A,1X,A,5(1X,I0))') 'Z2_NH_v1',trim(str_to_upper(Lattice_type)),L1,L2,N_part,dense_field_count(),Ltrot
-    call checkpoint_metadata(record,restart,found,matches)
+    call checkpoint_metadata(trim(run_directory()),record,restart,found,matches)
     call require(matches,'Incompatible checkpoint metadata in confout_z2.meta or confin_z2.meta')
     if (restart.and..not.found) then
-      open(newunit=unit,file='info',position='append',status='unknown')
+      open(newunit=unit,file=trim(run_directory())//'info',position='append',status='unknown')
       write(unit,*) 'Restart without confout_z2.meta, dimensions of confin not checked'
       close(unit)
     endif

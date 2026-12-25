@@ -155,7 +155,7 @@ contains
 #endif
     if (rank_id/=0) return
     write(record,'(A,1X,A,5(1X,I0))') 'Z2_H_v1',trim(str_to_upper(Lattice_type)),L1,L2,N_part,size(bonds,2),Ltrot
-    call checkpoint_metadata(record,restart,found,matches)
+    call checkpoint_metadata('',record,restart,found,matches)
     call require(matches,'Incompatible checkpoint metadata in confout_z2.meta or confin_z2.meta')
     if (restart.and..not.found) then
       open(newunit=unit,file='info',position='append',status='unknown')
