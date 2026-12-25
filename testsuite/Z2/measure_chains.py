@@ -37,7 +37,7 @@ def run(task,dt=.25):
  Model='{model}', Lattice_type='{lattice}', L1=2, L2=2
 /
 &VAR_{model}
- {'OrbitalQRInterval=1,' if model=='Z2_NH' else ''}
+ {'OrbitalQRInterval=1, FullExponential=.true.,' if model=='Z2_NH' else ''}
  Ham_h={h}, N_SUN=2, N_part=2,
  Dtau={dt}, Theta=0.25, Projector=.true., Symm=.false.
 /

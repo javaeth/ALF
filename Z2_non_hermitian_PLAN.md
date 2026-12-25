@@ -59,6 +59,8 @@ $$
 $$
 The only time discretization is between the kinetic and transverse terms. The full one-body slice is $B_t=\exp[-\delta K(z_t)]$. Start K at zero, add $+g z_{2b-1,t}$ at (i,j) and $+g z_{2b,t}$ at (j,i). Do not split K into an ordered product of bond exponentials.
 
+> **Amendment, December 2026.** The production default is now the symmetric product of bond exponentials, selected by `Symm`. The full exponential of this plan remains available with `FullExponential=.true.` and is the reference for the anchors below. The requirements `Symm false` in this plan no longer apply to `Z2_NH`. See [bond splitting](testsuite/Z2_NH/README.md#bond-splitting-of-the-hopping-slice).
+
 For one temporal link let $w(s',s)=\cosh x$ for equal signs and $\sinh x$ for opposite signs. With normalized trial states the contribution of a complete history is
 $$
  W(z)=2^{-F}e^{Fx}
@@ -227,7 +229,7 @@ Create `Scripts_and_Parameters_files/Z2_NH/{Square,Triangular}/parameters`. Use 
 /
 &VAR_Z2_NH
  OrbitalQRInterval=1, Ham_h=0.55d0, N_SUN=2, N_part=3,
- Dtau=0.125d0, Theta=0.25d0, Projector=.true., Symm=.false.
+ Dtau=0.125d0, Theta=0.25d0, Projector=.true., Symm=.true.
 /
 &VAR_QMC
  NSweep=3, NBin=2, Sequential=.true., Ltau=0,

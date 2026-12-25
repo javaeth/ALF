@@ -150,7 +150,7 @@ case, using a fresh directory, a serial text executable and SciPy with batched
 `expm` support. It writes `comparison.csv`. The [reference](measure_exact.py)
 acts on the full two-spin fixed-particle Fock space for each gauge state. It
 uses the ordered bond transfer for Z2 and the full hopping exponential for
-Z2_NH, keeping independent bra and ket amplitudes. Parallel directed signs
+Z2_NH (run with `FullExponential=.true.`), keeping independent bra and ket amplitudes. Parallel directed signs
 entering the same hopping matrix element in Z2_NH admit an exact symmetric
 three-state representation on these 2×2 clusters.
 

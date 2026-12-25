@@ -1177,9 +1177,9 @@
       endif
 
       if (ham%dense_field_count() > 0) then
-         if (.not.Projector .or. Symm .or. N_FL /= 1 .or. N_SUN /= 2 .or. &
+         if (.not.Projector .or. N_FL /= 1 .or. N_SUN /= 2 .or. &
               size(Op_T,1) /= 0 .or. size(Op_V,1) /= 0) then
-            write(error_unit,*) 'Dense projector needs two identical colors, one flavor, Symm=F and empty Op_T/Op_V'
+            write(error_unit,*) 'Dense projector needs two identical colors, one flavor and empty Op_T/Op_V'
             call Terminate_on_error(ERROR_HAMILTONIAN,__FILE__,__LINE__)
          endif
       endif

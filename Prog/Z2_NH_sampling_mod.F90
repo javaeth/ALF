@@ -3,8 +3,10 @@ module Z2_NH_sampling_mod
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_negative_inf
   use Dense_projector_mod, only: projector_threads, slice_exp, project, thin_qr, slice_logdet
   use Z2_NH_model_mod, only: assemble_kinetic
+  use Z2_NH_split_mod, only: split_move,split_factors,split_slice,split_environment,split_propose, &
+    split_commit,full_exponential
   use Random_Wrap, only: ranf_wrap
-  use Control, only: Control_upgrade
+  use Control, only: Control_upgrade,Control_PrecisionG
   implicit none
   private
   integer, parameter :: dp=kind(0.d0)
@@ -71,17 +73,18 @@ contains
     status=0
   end subroutine gauge_log_weight
 
-  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,gauss_site)
+  subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,gauss_site,splitting)
     integer, intent(in) :: z(:,:),bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
     real(dp), intent(out) :: logW,G(:,:)
     real(dp), optional, intent(out) :: relative
     integer, intent(out) :: status
     integer, optional, intent(in) :: gauss_site
+    integer, optional, intent(in) :: splitting   ! default full_exponential
     real(dp), allocatable, optional, intent(out) :: slices(:,:,:)
-    real(dp), allocatable :: K(:,:),B(:,:,:)
-    real(dp) :: loggauge,logdet,loglinks
-    integer :: n,nt,t,err(size(z,2)),edge
+    real(dp), allocatable :: K(:,:),B(:,:,:),factor(:,:)
+    real(dp) :: loggauge,logdet,loglinks,theta
+    integer :: scheme,n,nt,t,err(size(z,2)),edge
     integer, allocatable :: ket(:,:)
     G=0._dp; logW=ieee_value(0._dp,ieee_negative_inf); status=2
     n=size(P,1); nt=size(z,2)
@@ -104,20 +107,30 @@ contains
         if (any(bonds(:,edge)==gauss_site)) ket(2*edge-1:2*edge,:)=-ket(2*edge-1:2*edge,:)
       enddo
     endif
+    scheme=full_exponential
+    if (present(splitting)) scheme=splitting
+    theta=dt*coupling/max(1,scheme)
     allocate(B(n,n,nt))
-    !$omp parallel private(K) num_threads(projector_threads(nt))
-    allocate(K(n,n))
+    !$omp parallel private(K,factor) num_threads(projector_threads(nt))
+    allocate(K(n,n),factor(3,size(bonds,2)))
     !$omp do schedule(static)
     do t=1,nt
       if (present(gauss_site).and.t<=nt/2) then
         call assemble_kinetic(bonds,ket(:,t),coupling,K,err(t))
+        if (scheme/=full_exponential) call split_factors(ket(:,t),theta,factor)
       else
         call assemble_kinetic(bonds,z(:,t),coupling,K,err(t))
+        if (scheme/=full_exponential) call split_factors(z(:,t),theta,factor)
       endif
-      if (err(t)==0) call slice_exp(K,dt,B(:,:,t),err(t))
+      if (err(t)/=0) cycle
+      if (scheme/=full_exponential) then
+        call split_slice(bonds,factor,B(:,:,t),scheme)
+      else
+        call slice_exp(K,dt,B(:,:,t),err(t))
+      endif
     end do
     !$omp end do
-    deallocate(K)
+    deallocate(K,factor)
     !$omp end parallel
     do t=1,nt
       status=err(t)
@@ -147,7 +160,7 @@ contains
 
   ! Optional injected open-unit draws make proposal sequences reproducible in tests.
   ! All sampler state is explicit; production RNG and counters remain owned by ALF.
-  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,gauge_screen)
+  subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,gauge_screen,splitting)
     integer, intent(inout) :: z(:,:)
     integer, intent(in) :: bonds(:,:)
     real(dp), intent(in) :: coupling,h,dt,P(:,:)
@@ -155,19 +168,25 @@ contains
     integer, intent(out) :: status
     procedure(uniform_draw), optional :: uniform
     logical, optional, intent(in) :: gauge_screen
+    integer, optional, intent(in) :: splitting   ! default full_exponential
     integer, allocatable :: candidate(:,:)
-    real(dp), allocatable :: slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:)
-    integer :: a,t,nt,n,particles,code,delta_kinks
+    real(dp), allocatable :: slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:),W(:,:),fresh(:,:)
+    type(split_move) :: move
+    integer :: a,t,nt,n,particles,code,delta_kinks,scheme
     real(dp) :: u
     real(dp) :: scale,current,trial,loggauge,links
-    real(dp) :: logtanh,gate,logu
-    logical :: accepted,screen
+    real(dp) :: logtanh,gate,logu,theta,logdet,newdet
+    logical :: accepted,screen,split
     status=2
     if (h<=0._dp) return
     screen=.true.
     if (present(gauge_screen)) screen=gauge_screen
+    scheme=full_exponential
+    if (present(splitting)) scheme=splitting
+    split=scheme/=full_exponential
+    theta=dt*coupling/max(1,scheme)
     ! Recompute old state; reject malformed/zero-weight restarts before any move.
-    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,slices=slices)
+    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,slices=slices,splitting=scheme)
     if (status/=0) return
     allocate(candidate(size(z,1),size(z,2)))
     if (screen) logtanh=log_kink(h,dt)
@@ -175,6 +194,7 @@ contains
     ! rolling prefix is advanced exactly once with the final accepted B_t.
     n=size(P,1); particles=size(P,2); nt=size(z,2)
     allocate(left(n,particles,nt),right(n,particles),K(n,n),proposed(n,n))
+    if (split) allocate(move%factor(3,size(bonds,2)),W(n,n),fresh(n,n))
     left(:,:,nt)=P
     right=P
     scale=0._dp
@@ -186,9 +206,14 @@ contains
     enddo
     scale=0._dp
     do t=1,nt
-      call slice_logdet(left(:,:,t),slices(:,:,t),right,current,status)
+      if (split) then
+        call split_factors(z(:,t),theta,move%factor)
+        call split_environment(left(:,:,t),slices(:,:,t),right,W,logdet,status)
+      else
+        call slice_logdet(left(:,:,t),slices(:,:,t),right,logdet,status)
+      endif
       if (status/=0) return
-      current=2._dp*current
+      current=2._dp*logdet
       if (.not.screen) then
         call gauge_log_weight(z,h,dt,loggauge,status,links)
         if (status/=0) return
@@ -217,11 +242,18 @@ contains
           candidate=z
         endif
         candidate(a,t)=-candidate(a,t)
-        call assemble_kinetic(bonds,candidate(:,t),coupling,K,status)
-        if (status/=0) return
-        call slice_exp(K,dt,proposed,status)
-        if (status/=0) return
-        call slice_logdet(left(:,:,t),proposed,right,trial,code)
+        if (split) then
+          ! O(N**2). The full exponential below costs O(N**3) per proposal.
+          call split_propose(move,bonds,(a+1)/2,candidate(a-1+mod(a,2):a+mod(a,2),t),theta,W,trial,code,scheme)
+          trial=logdet+trial
+        else
+          call assemble_kinetic(bonds,candidate(:,t),coupling,K,status)
+          if (status/=0) return
+          call slice_exp(K,dt,proposed,status)
+          if (status/=0) return
+          call slice_logdet(left(:,:,t),proposed,right,trial,code)
+        endif
+        newdet=trial
         if (code==1) then
           accepted=.false.
         else if (code/=0) then
@@ -243,10 +275,23 @@ contains
         call Control_upgrade(accepted)
         if (accepted) then
           z(a,t)=candidate(a,t)
-          slices(:,:,t)=proposed
+          if (split) then
+            call split_commit(move,W,status)
+            if (status/=0) return
+          else
+            slices(:,:,t)=proposed
+          endif
+          logdet=newdet
           current=trial
         endif
       enddo
+      if (split) then
+        call split_slice(bonds,move%factor,slices(:,:,t),scheme)
+        ! W restarts from scratch at each slice. Report the drift of the updates.
+        call split_environment(left(:,:,t),slices(:,:,t),right,fresh,logdet,status)
+        if (status/=0) return
+        call Control_PrecisionG(cmplx(fresh,0._dp,dp),cmplx(W,0._dp,dp),n)
+      endif
       if (t==nt.or.particles==0) cycle
       right=matmul(slices(:,:,t),right)
       call thin_qr(right,scale,status)

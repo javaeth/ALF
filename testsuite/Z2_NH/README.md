@@ -16,17 +16,19 @@ cp "Scripts_and_Parameters_files/Z2_NH/$lattice/parameters" Scripts_and_Paramete
 (cd "$run" && "$ALF_DIR/Prog/ALF.out" && "$ALF_DIR/Analysis/ana.out" Ener_scal Kin_scal Trans_scal Density_scal)
 ```
 
-The two-bin examples check the installation. For estimates, increase NBin and NSweep, discard warm-up with N_skip, and choose N_rebin from the autocorrelation time. In MPI mode use independent chains and a seed per rank. To resume, copy each `confout_<rank>` to `confin_<rank>`, keeping the .h5 suffix when present. Also copy `confout_z2.meta` to `confin_z2.meta`. Use a fresh directory, matching geometry, filling and slice count. Keep couplings and time step identical for a continuation.
+The two-bin examples check the installation. For estimates, increase NBin and NSweep, discard warm-up with N_skip, and choose N_rebin from the autocorrelation time. In MPI mode use independent chains and a seed per rank. To resume, copy each `confout_<rank>` to `confin_<rank>`, keeping the .h5 suffix when present. Also copy `confout_z2.meta` to `confin_z2.meta`. Use a fresh directory, matching geometry, filling and slice count. Keep couplings, time step, Symm and FullExponential identical for a continuation. Text checkpoints do not record them.
 
 | Setting | Meaning |
 |---|---|
 | GaugeScreen | In `&VAR_Z2_NH`, the default `.true.` tests the local gauge factor before computing the fermion determinant. Use `.false.` to reproduce the original joint Metropolis rule. |
+| Symm | In `&VAR_Z2_NH`, as in ALF's Trotter decomposition. The default `.true.` builds each hopping slice as the symmetric product of bond exponentials, `.false.` as the asymmetric one. See [bond splitting](#bond-splitting-of-the-hopping-slice). Files written before this option existed contain `Symm=.false.`, which was then mandatory. Change them to `.true.`, or they now select the asymmetric product. |
+| FullExponential | In `&VAR_Z2_NH`. The default `.false.` uses the bond product. `.true.` exponentiates the whole hopping and ignores Symm. Use it as a reference and to continue data taken before the bond splitting. Its cost per sweep grows as N⁴ instead of N³. |
 | Ham_g, Ham_h | Omit `Ham_g` for unit hopping. Set `Ham_h` to a positive transverse field in hopping units. |
 | L1, L2 | Both ≥2. Length-two directions retain parallel links, each with its own pair of fields. |
 | N_part | Required particle count per spin between zero and N. The first N_part sites are doubly occupied in both trial states, with each link spin in +X. This fixes every Gauss eigenvalue to +1. |
 | Dtau, Theta | Positive step and projection length per side. Theta/Dtau must be integral. The total evolution is 2 Theta, with one midpoint measurement per sweep. |
 | OrbitalQRInterval | In `&VAR_Z2_NH`, use 1 (default and only supported value). |
-| Projector, Symm, N_SUN, Ltau | Use T, F, 2, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
+| Projector, N_SUN, Ltau | Use T, 2, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
 | Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
 | Spin, Pair, DensityDensity | Equal-time spin, on-site pair and full density correlations at every real-space displacement. |
 | Flux, Gauss, RelativeZ | Oriented elementary fluxes, local Gauss insertion and the mean product of the two bond fields. |
@@ -36,7 +38,7 @@ See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for
 
 Each sweep visits every directed field at each time slice in sequence. It proposes a single sign flip with probability 1/2 at each visit. Sampling requires **h > 0** because a single flip cannot connect the allowed static histories at h=0. At small positive h, track midpoint signs and compare independent starts to detect freezing. The exact fixed-history evaluator still accepts h=0.
 
-For positive h each sweep caches slice exponentials, QR-stabilized left suffixes and a rolling right prefix. A local proposal that passes the gauge test evaluates one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices after the scan. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
+For positive h each sweep caches slice matrices, QR-stabilized left suffixes and a rolling right prefix. A local proposal that passes the gauge test obtains the determinant ratio from a [low-rank update](#local-updates-with-the-bond-product), or with `FullExponential` from one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices after the scan. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
 
 ## Orbital stabilization
 
@@ -48,7 +50,7 @@ records the orbital interval in `info` and in HDF5 parameter metadata.
 
 The standard Hermitian Z2 sampler propagates a Green function and uses
 `Nwrap` to determine when to reconstruct it. Here a single sign affects a
-generally dense slice exponential. For a local proposal the sampler compares
+generally dense slice matrix. For a local proposal the sampler compares
 the squared determinants of Lᵀ B′ R and Lᵀ B R, with L and R the occupied
 orbitals propagated from later and earlier slices. It orthogonalizes these
 bases by QR after each slice. The common triangular factors cancel in this
@@ -84,6 +86,7 @@ cmake --build "$build" -j6
 ctest --test-dir "$build" --output-on-failure
 python3 testsuite/Z2_NH/reference.py --all --driver "$build/Z2_NH/history_driver"
 python3 testsuite/Z2_NH/pair_reference.py --free-check
+python3 testsuite/Z2_NH/split_reference.py
 python3 testsuite/Z2_NH/chains.py "$build/chains"
 ```
 
@@ -91,7 +94,50 @@ The deterministic tests cover isolated cycles, square and triangular geometries,
 
 ## Slice exponential
 
-Each Taylor product uses nonzero entries in each column of the scaled kinetic generator after summing parallel bonds. The dense fallback handles columns with more than six entries. The calculation retains the full exponential and dense squaring. See [CPU settings](../Z2/README.md#cpu-workers-for-both-projector-models) for OpenMP and BLAS options.
+This section applies to `FullExponential=.true.`. Each Taylor product uses nonzero entries in each column of the scaled kinetic generator after summing parallel bonds. The dense fallback handles columns with more than six entries. The calculation retains the full exponential and dense squaring. See [CPU settings](../Z2/README.md#cpu-workers-for-both-projector-models) for OpenMP and BLAS options.
+
+## Bond splitting of the hopping slice
+
+The slice exp(−Δτ K) is replaced by an ordered product over the bonds b = 1…Nb, in the order of the bond table (site by site, then by direction):
+
+    Symm=.true.    B = F_1 F_2 ... F_Nb F_Nb ... F_2 F_1,   F_b = exp(-Dtau K_b / 2)
+    Symm=.false.   B = F_1 F_2 ... F_Nb,                    F_b = exp(-Dtau K_b)
+
+K_b holds both directed hops of bond b and couples only its two sites. Its square is g² z_> z_< times the identity, so F_b is a 2×2 block in closed form. With θ = Δτ g/2 or Δτ g it is
+
+    equal signs      [ cosh θ, -z_> sinh θ ; -z_< sinh θ, cosh θ ]
+    opposite signs   [ cos θ,  -z_> sin θ  ; -z_< sin θ,  cos θ  ]
+
+The product with the transverse field is the same symmetric step for both settings.
+
+### Discretization error
+
+| | Symm=.true. | Symm=.false. |
+|---|---|---|
+| Error per slice | Δτ³ | Δτ² |
+| Energy, kinetic energy, density correlations at fixed Θ | Δτ² | Δτ² |
+| Quantities odd under exchange of the two fields, such as the difference of the two directed hops on a bond | Δτ² | Δτ |
+| Rank of a single flip | ≤ 4 | ≤ 2 |
+
+* The error of the symmetric product has the order of the transverse-field splitting. The argument only uses that the product is a palindrome, not that H is Hermitian.
+* Let c be the coefficient of Δτ in an observable for the asymmetric product. Reversing the bond order changes the sign of c. Exchanging the two fields on every bond while reading the projection backwards also reverses the bond order. Hence c vanishes for observables even under this exchange and survives for odd ones. For those, the asymmetric product needs an extrapolation linear in Δτ.
+* The coefficients differ between the two products and the full exponential. Extrapolate each setting separately and never combine their data at finite Δτ.
+* Both products preserve the Gauss sector and the positive weight det² exactly, because conjugation by a star flip acts on every factor separately.
+* The order of the bonds breaks lattice symmetries at the order of the discretization error.
+
+### Local updates with the bond product
+
+A field enters the slice once (asymmetric) or twice (symmetric). A flip changes B by U D Vᵀ of rank r = 2 or 4. The sampler keeps W = R (Lᵀ B R)⁻¹ Lᵀ for the current slice, where L and R are the orthonormal bases from later and earlier slices. The determinant ratio is det(1 + D Vᵀ W U), an r×r determinant. After acceptance the Woodbury formula updates W. Both steps cost of order N², and no term is truncated. Building U and V costs O(r Nb).
+
+W is rebuilt from scratch at every slice. `info` lists the deviation of the updated W from the rebuilt one as Precision Green.
+
+### Checks
+
+* `test_split` compares both products with separately exponentiated bonds, verifies the order of the error per slice, and compares ratios and W with direct evaluation at zero, half and full filling.
+* `test_cycles` enumerates all two-slice histories. Its anchors come from `split_reference.py`, which evolves the many-body state on the full gauge-field space without determinants.
+* `test_balance` replays a cached sweep against full rebuilds for every splitting and screening mode.
+* `smoke.py` checks the default, the restarts and that the three settings differ.
+* `chains.py` compares Monte Carlo runs on a 2×2 square with `split_reference.py` for both products.
 
 ### Why the fixed-rank exponential update was excluded
 

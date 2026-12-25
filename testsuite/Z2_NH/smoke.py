@@ -59,9 +59,13 @@ def smoke(root, lattice):
             assert abs(float(lines[2].split()[1])-sum(bins)/len(bins)) < 1e-10
     one = params.replace('NBin=2', 'NBin=1')
     first = simulate(root/'first', one)
+    info = (root/'first/info').read_text()
+    assert 'Symm. decomp of the hopping bonds T' in ' '.join(info.split())
+    assert float(re.search(r'Precision Green.*:\s+\S+\s+(\S+)', info)[1]) < 1e-10
     assert 'Glob Acceptance' not in (root/'first/info').read_text()
     assert 'OrbitalQRInterval (slices) 1' in ' '.join((root/'first/info').read_text().split())
-    simulate(root/'default', one.replace('GaugeScreen=.true.,', '').replace('OrbitalQRInterval=1,', ''))
+    simulate(root/'default', one.replace('GaugeScreen=.true.,', '').replace('OrbitalQRInterval=1,', '')
+             .replace(', Symm=.true.', ''))
     simulate(root/'legacy', one.replace(' NSweep=', ' Nwrap=1, NSweep='))
     assert 'Legacy Nwrap ignored' in (root/'legacy/info').read_text()
     simulate(root/'bad_wrap', one.replace(' NSweep=', ' Nwrap=10, NSweep='), failure='Remove Nwrap')
@@ -73,6 +77,18 @@ def smoke(root, lattice):
     assert 'Local gauge screening enabled F' in ' '.join((root/'joint/info').read_text().split())
     simulate(root/'frozen', one.replace('Ham_h=0.55d0','Ham_h=0.d0'),
              failure='Require Ham_h > 0')
+    # Each choice of slice restarts exactly, and the three sample different weights.
+    results = [first]
+    for name, old, new, line in [
+            ('asym', 'Symm=.true.', 'Symm=.false.', 'Symm. decomp of the hopping bonds F'),
+            ('exponential', 'GaugeScreen=', 'FullExponential=.true., GaugeScreen=', 'full exponential, no bond splitting')]:
+        other = one.replace(old, new)
+        both = simulate(root/f'{name}_full', other.replace('NBin=1', 'NBin=2'))
+        results.append(simulate(root/f'{name}_first', other))
+        assert line in ' '.join((root/f'{name}_first/info').read_text().split())
+        tail = simulate(root/f'{name}_last', other, root/f'{name}_first')
+        assert both == [a+b for a, b in zip(results[-1], tail)]
+    assert all(a != b for i, a in enumerate(results) for b in results[:i])
     unit = simulate(root/'unit', one.replace('Ham_h=', 'Ham_g=1.d0, Ham_h='))
     assert unit == first
     assert (root/'unit/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()

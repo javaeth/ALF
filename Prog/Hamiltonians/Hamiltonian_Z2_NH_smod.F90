@@ -10,6 +10,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   use QMC_runtime_var
   use Z2_NH_model_mod, only: make_bonds, make_trial, measure_midpoint
   use Z2_NH_sampling_mod, only: evaluate_history, sweep
+  use Z2_NH_split_mod, only: full_exponential, asymmetric_bonds, symmetric_bonds
   implicit none
   integer, parameter :: rk = kind(0.d0)
   type, extends(ham_base) :: ham_Z2_NH
@@ -36,9 +37,10 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   !#PARAMETERS START# VAR_Z2_NH
   !integer :: N_SUN = 2
   !logical :: Projector = .true.
-  !logical :: Symm = .false.
+  !logical :: Symm = .true.   ! Symmetric (T) or asymmetric (F) product of bond exponentials
   integer :: OrbitalQRInterval = 1
   logical :: GaugeScreen = .true.
+  logical :: FullExponential = .false.   ! Reference: exponentiate the whole hopping, O(N^4), ignores Symm
   integer :: N_part = -1   ! Explicit particles per spin
   real(kind=kind(0.d0)) :: Ham_g = 1.d0
   real(kind=kind(0.d0)) :: Ham_h = 1.d0
@@ -53,6 +55,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   integer, allocatable :: bonds(:,:), z(:,:)
   real(rk), allocatable :: trial(:,:), green(:,:)
   real(rk) :: log_weight
+  integer :: splitting
 
 contains
   module subroutine Ham_Alloc_Z2_NH
@@ -87,7 +90,7 @@ contains
     call require(L1>=2 .and. L2>=2,'Require L1 and L2 >= 2')
     call require(real(L1,rk)*real(L2,rk)*6 <= real(huge(Ndim),rk),'Lattice exceeds index range')
     call require(N_part>=0 .and. N_part<=L1*L2,'Specify N_part between 0 and L1*L2 per spin')
-    call require(N_SUN==2 .and. Projector .and. .not.Symm,'Require N_SUN=2, Projector=T, Symm=F')
+    call require(N_SUN==2 .and. Projector,'Require N_SUN=2, Projector=T')
     call require(all(ieee_is_finite([Ham_g,Ham_h,Dtau,Theta])),'Nonfinite g, h, Dtau or Theta')
     call require(Ham_h>0 .and. Dtau>0 .and. Theta>0,'Require Ham_h > 0 for sequential updates and positive Dtau, Theta')
     steps=Theta/Dtau
@@ -107,6 +110,9 @@ contains
     call require(.not.(get_Langevin().or.get_HMC()),'Disable Langevin and HMC')
     call require(.not.(get_Global_MALA_moves().or.get_Global_tau_MALA_moves().or.get_Sequential_MALA()), &
                  'Disable all MALA updates')
+
+    splitting=merge(symmetric_bonds,asymmetric_bonds,Symm)
+    if (FullExponential) splitting=full_exponential
 
     call Predefined_Latt(Lattice_type,L1,L2,Ndim,list,invlist,latt,cell)
     call require(cell%Norb==1 .and. Ndim==L1*L2,'Invalid orbital mapping')
@@ -135,6 +141,11 @@ contains
       write(unit_info,*) 'OrbitalQRInterval (slices)',OrbitalQRInterval
       if (get_Nwrap()==1) write(unit_info,*) 'Legacy Nwrap ignored. Use OrbitalQRInterval=1 in VAR_Z2_NH.'
       write(unit_info,*) 'Local gauge screening enabled',GaugeScreen
+      if (FullExponential) then
+        write(unit_info,*) 'Hopping slice: full exponential, no bond splitting, Symm ignored'
+      else
+        write(unit_info,*) 'Symm. decomp of the hopping bonds',Symm
+      endif
       write(unit_info,*) 'g, h, Dtau, Theta',Ham_g,Ham_h,Dtau,Theta
       write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Thtrot,get_NSweep(),get_NBin()
       write(unit_info,*) 'Gauss +1, gauge |+x>, paired first N_part sites',N_part
@@ -189,14 +200,15 @@ contains
     allocate(z(dense_field_count(),Ltrot),green(Ndim,Ndim))
     call require(all(abs(real(nsigma%f,rk))==1._rk .and. aimag(nsigma%f)==0._rk),'Expected real Ising signs')
     z=nint(real(nsigma%f,rk))
-    call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status)
+    call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,splitting=splitting)
     call require(status==0,'Initial or restarted history has zero weight or failed factorization')
   end subroutine
 
   subroutine dense_sweep(GR)
     complex(rk), intent(out) :: GR(:,:,:)
     integer :: status
-    call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,gauge_screen=GaugeScreen)
+    call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,gauge_screen=GaugeScreen, &
+               splitting=splitting)
     call require(status==0,'Numerical failure in projector sweep')
     nsigma%f=cmplx(z,0,kind=rk)
     GR(:,:,1)=cmplx(green,0._rk,kind=rk)
@@ -222,7 +234,8 @@ contains
     ! Cycle through sites without drawing any Monte Carlo random numbers.
     probe_site=mod(probe_site,Ndim)+1
     allocate(work(Ndim,Ndim))
-    call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,inserted,work,status,gauss_site=probe_site)
+    call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,inserted,work,status,gauss_site=probe_site, &
+                          splitting=splitting)
     call require(status==0,'Gauss insertion failed')
     gauss=exp(inserted-log_weight)
     call record_z2_obs(Obs_scal,latt,cell%N_coord,bonds,displacement,z(:,Ntau:Ntau+1),Ham_h*Dtau, &

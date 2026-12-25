@@ -7,18 +7,21 @@ import subprocess
 import numpy as np
 from smoke import INPUTS, ROOT, NAMES, scalar
 
-# lattice, p per spin, g, h, dt, Theta
+# lattice, p per spin, g, h, dt, Theta, slice
+FULL, SYMM, ASYM = 'FullExponential=.true.', 'Symm=.true.', 'Symm=.false.'
 CASES = {
-    'free': ('Triangular', 1, 0., .55, .25, .25),
-    'square': ('Square', 1, .8, .55, .25, .25),
-    'triangle': ('Triangular', 1, .8, .55, .25, .25),
+    'free': ('Triangular', 1, 0., .55, .25, .25, FULL),
+    'square': ('Square', 1, .8, .55, .25, .25, FULL),
+    'triangle': ('Triangular', 1, .8, .55, .25, .25, FULL),
+    'symmetric': ('Square', 1, .8, .55, .25, .25, SYMM),
+    'asymmetric': ('Square', 1, .8, .55, .25, .25, ASYM),
 }
 CHAINS, WARM, BINS, SWEEPS, BLOCK = 4, 20, 240, 20, 10
 
 
 def chain(task):
     root, name, number = task
-    geom, p, g, h, dt, theta = CASES[name]
+    geom, p, g, h, dt, theta, slices = CASES[name]
     run = root / f'{name}-{number}'
     run.mkdir()
     seed = (INPUTS/'Start/seeds').read_text().split()[number]
@@ -31,7 +34,8 @@ def chain(task):
 /
 &VAR_Z2_NH
  OrbitalQRInterval=1,
- Ham_g={g}, Ham_h={h}, N_part={p}, Dtau={dt}, Theta={theta}, Projector=.true.
+ Ham_g={g}, Ham_h={h}, N_part={p}, Dtau={dt}, Theta={theta}, Projector=.true.,
+ {slices}
 /
 &VAR_QMC
  NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0
@@ -74,7 +78,10 @@ if __name__ == '__main__':
     # Independently reproducible with reference.py --all and pair_reference.py.
     targets = {'free': [-.55*24, 0., -.55*24],
                'square': [-9.172941418387461, -.4159444253628804, -8.75699699302458],
-               'triangle': [-13.793972696580294, -.6610722346266326, -13.132900461953662]}
+               'triangle': [-13.793972696580294, -.6610722346266326, -13.132900461953662],
+               # split_reference.py square
+               'symmetric': [-9.171205928, -.413521083, -8.757684844],
+               'asymmetric': [-9.154019880, -.401243900, -8.752775980]}
     args.directory.mkdir()
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(chain, [(args.directory, case, i) for case in CASES for i in range(CHAINS)]))

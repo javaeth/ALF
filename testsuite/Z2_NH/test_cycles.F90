@@ -4,14 +4,21 @@ program test_cycles
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use Z2_NH_model_mod, only: make_trial, measure_midpoint
   use Z2_NH_sampling_mod, only: evaluate_history
+  use Z2_NH_split_mod, only: full_exponential,asymmetric_bonds,symmetric_bonds
   implicit none
   integer, parameter :: dp=kind(0.d0)
-  call enumerate_cycle(3,5.27919115126646d0,-0.109265081123687d0,-3.28876198171398d0)
-  call enumerate_cycle(4,9.14844558063012d0,-0.107045231145274d0,-4.38893694838047d0)
+  call enumerate_cycle(3,5.27919115126646d0,-0.109265081123687d0,-3.28876198171398d0,full_exponential)
+  call enumerate_cycle(4,9.14844558063012d0,-0.107045231145274d0,-4.38893694838047d0,full_exponential)
+  ! Bond splittings, see split_reference.py. The references apply the ordered bond
+  ! factors to the many-body state on the full gauge-field space, no determinants.
+  call enumerate_cycle(3,5.27944038467258d0,-0.109575645835007d0,-3.28868338785214d0,symmetric_bonds)
+  call enumerate_cycle(4,9.14849433110707d0,-0.107093196205894d0,-4.38892797096838d0,symmetric_bonds)
+  call enumerate_cycle(3,5.28243117073789d0,-0.112014009062838d0,-3.28793399086341d0,asymmetric_bonds)
+  call enumerate_cycle(4,9.1488946775988d0,-0.107375311925868d0,-4.38886441748852d0,asymmetric_bonds)
   print *, 'Z2_NH exhaustive cycle anchors passed'
 contains
-  subroutine enumerate_cycle(n,reference_den,reference_kin,reference_trans)
-    integer, intent(in) :: n
+  subroutine enumerate_cycle(n,reference_den,reference_kin,reference_trans,splitting)
+    integer, intent(in) :: n,splitting
     real(dp), intent(in) :: reference_den,reference_kin,reference_trans
     integer :: bonds(2,n),z(2*n,2),history,t,a,bit,status,accepted,zeros
     real(dp) :: trial(n,1),green(n,n),energies(3),density,logweight,weight
@@ -33,7 +40,7 @@ contains
           if (btest(history,bit)) z(a,t)=1
         end do
       end do
-      call evaluate_history(z,bonds,coupling,h,dt,trial,logweight,green,status)
+      call evaluate_history(z,bonds,coupling,h,dt,trial,logweight,green,status,splitting=splitting)
       if (status==1) then
         zeros=zeros+1
         cycle

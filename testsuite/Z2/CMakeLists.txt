@@ -11,7 +11,7 @@ target_include_directories(test_Z2_measure PRIVATE ${prog_dir} ${prog_dir}/../Li
 target_compile_options(test_Z2_measure PRIVATE ${FLAG_LIST})
 target_link_libraries(test_Z2_measure PRIVATE
   ${prog_dir}/Z2_observables_mod.o ${prog_dir}/observables_mod.o
-  ${prog_dir}/Z2_NH_sampling_mod.o ${prog_dir}/Z2_NH_model_mod.o
+  ${prog_dir}/Z2_NH_sampling_mod.o ${prog_dir}/Z2_NH_split_mod.o ${prog_dir}/Z2_NH_model_mod.o
   ${prog_dir}/Z2_bond_mod.o ${prog_dir}/Dense_projector_mod.o
   ${prog_dir}/Predefined_Latt_mod.o ${prog_dir}/control_mod.o ${LIB_LIST})
 add_test(NAME Z2_measure COMMAND test_Z2_measure)
