@@ -33,7 +33,6 @@ def chain(task):
  Model='Z2_NH', Lattice_type='{geom}', L1=2, L2=2
 /
 &VAR_Z2_NH
- OrbitalQRInterval=1,
  Ham_g={g}, Ham_h={h}, N_part={p}, Dtau={dt}, Theta={theta}, Projector=.true.,
  {slices}
 /

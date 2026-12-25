@@ -214,7 +214,7 @@ Implement these callbacks.
 - `dense_sweep` runs step 7, writes the accepted signs back to `nsigma%f`, and returns the complex ALF array `GR(:,:,1)` with zero imaginary part. Use the same state for measurement and `nsigma%out`. Keep the RNG sequence under ALF's seed and checkpoint handling.
 - `Alloc_obs` uses `Obser_Vec_make` on four length-one scalars named `Ener`, `Kin`, `Trans`, `Density`. `Obser` calls the tested midpoint routine, increments each counter and average-sign accumulator once, and adds each value with unit phase and weight. Use inherited `Init_obs` and `Pr_obs`. Confirm bin counts, normalizations and file names in both the raw output and analysis. Validate Gauss law with the explicit operator tests, never a hard-coded measured +1.
 
-Require `Model='Z2_NH'`, either lattice, finite couplings, h>0, positive finite Dtau and Theta, Θ/Dtau integral within floating-point tolerance and safe integer bounds. Use a missing-value sentinel for N_part and require explicit 0≤p≤N. Require Projector true, N_SUN=2, Symm false, NSweep and NBin positive, OrbitalQRInterval=1 in VAR_Z2_NH (QR every slice), Sequential true, Ltau=0 and default measurement ranges. Reject Propose_S0, generic global/τ moves, Langevin, HMC, all MALA modes, tempering and incompatible replica paths. Check enabled flags rather than inactive default counts. Use ALF's `Terminate_on_error` and name the rejected option. Exercise invalid settings and ensure other Hamiltonians retain their supported modes.
+Require `Model='Z2_NH'`, either lattice, finite couplings, h>0, positive finite Dtau and Theta, Θ/Dtau integral within floating-point tolerance and safe integer bounds. Use a missing-value sentinel for N_part and require explicit 0≤p≤N. Require Projector true, N_SUN=2, Symm false, NSweep and NBin positive, Nwrap unset (QR every slice), Sequential true, Ltau=0 and default measurement ranges. Reject Propose_S0, generic global/τ moves, Langevin, HMC, all MALA modes, tempering and incompatible replica paths. Check enabled flags rather than inactive default counts. Use ALF's `Terminate_on_error` and name the rejected option. Exercise invalid settings and ensure other Hamiltonians retain their supported modes.
 
 ### 9. Ship runnable inputs and verify both periodic lattices
 
@@ -228,7 +228,7 @@ Create `Scripts_and_Parameters_files/Z2_NH/{Square,Triangular}/parameters`. Use 
  Model='Z2_NH', Lattice_type='Square', L1=3, L2=3
 /
 &VAR_Z2_NH
- OrbitalQRInterval=1, Ham_h=0.55d0, N_SUN=2, N_part=3,
+ Ham_h=0.55d0, N_SUN=2, N_part=3,
  Dtau=0.125d0, Theta=0.25d0, Projector=.true., Symm=.true.
 /
 &VAR_QMC

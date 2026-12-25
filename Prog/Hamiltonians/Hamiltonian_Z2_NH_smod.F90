@@ -38,7 +38,6 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   !integer :: N_SUN = 2
   !logical :: Projector = .true.
   !logical :: Symm = .true.   ! Symmetric (T) or asymmetric (F) product of bond exponentials
-  integer :: OrbitalQRInterval = 1
   logical :: GaugeScreen = .true.
   logical :: FullExponential = .false.   ! Reference: exponentiate the whole hopping, O(N^4), ignores Symm
   integer :: N_part = -1   ! Explicit particles per spin
@@ -98,10 +97,9 @@ contains
     Thtrot=nint(steps)
     call require(abs(real(Thtrot,rk)-steps)<=64*epsilon(steps)*max(1._rk,steps),'Theta/Dtau must be integral')
     Ltrot=2*Thtrot
-    ! This implementation always orthogonalizes the occupied orbitals
-    ! after each slice. It never wraps a running Green function.
-    call require(OrbitalQRInterval==1,'Only OrbitalQRInterval=1 is implemented')
-    call require(get_Nwrap()==0.or.get_Nwrap()==1,'Remove Nwrap from VAR_QMC and use OrbitalQRInterval=1 in VAR_Z2_NH')
+    ! The occupied orbitals are orthogonalized after every slice. No running
+    ! Green function is wrapped. ALF's value 0 means that Nwrap is not set.
+    call require(get_Nwrap()==0,'Nwrap has no effect here, remove it from VAR_QMC')
     call require(get_Ltau()==0,'Require Ltau=0')
     call require(get_NSweep()>0 .and. get_NBin()>0,'Require positive NSweep and NBin')
     call require(get_LOBS_ST()==0 .and. get_LOBS_EN()==0,'Use default LOBS_ST=LOBS_EN=0 for midpoint')
@@ -138,8 +136,6 @@ contains
       open(newunit=unit_info,file='info',position='append',status='unknown')
       write(unit_info,*) 'Z2_NH dense projector ',trim(Lattice_type),L1,L2
       write(unit_info,*) 'Sites, bonds, fields (>,< per bond)',Ndim,size(bonds,2),dense_field_count()
-      write(unit_info,*) 'OrbitalQRInterval (slices)',OrbitalQRInterval
-      if (get_Nwrap()==1) write(unit_info,*) 'Legacy Nwrap ignored. Use OrbitalQRInterval=1 in VAR_Z2_NH.'
       write(unit_info,*) 'Local gauge screening enabled',GaugeScreen
       if (FullExponential) then
         write(unit_info,*) 'Hopping slice: full exponential, no bond splitting, Symm ignored'

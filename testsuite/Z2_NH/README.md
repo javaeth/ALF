@@ -27,7 +27,6 @@ The two-bin examples check the installation. For estimates, increase NBin and NS
 | L1, L2 | Both ≥2. Length-two directions retain parallel links, each with its own pair of fields. |
 | N_part | Required particle count per spin between zero and N. The first N_part sites are doubly occupied in both trial states, with each link spin in +X. This fixes every Gauss eigenvalue to +1. |
 | Dtau, Theta | Positive step and projection length per side. Theta/Dtau must be integral. The total evolution is 2 Theta, with one midpoint measurement per sweep. |
-| OrbitalQRInterval | In `&VAR_Z2_NH`, use 1 (default and only supported value). |
 | Projector, N_SUN, Ltau | Use T, 2, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
 | Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
 | Spin, Pair, DensityDensity | Equal-time spin, on-site pair and full density correlations at every real-space displacement. |
@@ -42,11 +41,10 @@ For positive h each sweep caches slice matrices, QR-stabilized left suffixes and
 
 ## Orbital stabilization
 
-In existing parameter files remove `Nwrap=1` from `&VAR_QMC` and put
-`OrbitalQRInterval=1` in `&VAR_Z2_NH`. An old `Nwrap=1` is accepted with a
-migration notice in `info`. The generic ALF value 0 denotes an omitted
-setting. Other `Nwrap` values fail with a migration message. The model
-records the orbital interval in `info` and in HDF5 parameter metadata.
+The sampler orthogonalizes the occupied orbitals after every slice. There is
+no setting for this interval. `OrbitalQRInterval` accepted only the value 1 and
+was removed, together with the `Nwrap=1` accepted in older files. Delete both
+from existing parameter files, otherwise the run stops at start-up.
 
 The standard Hermitian Z2 sampler propagates a Green function and uses
 `Nwrap` to determine when to reconstruct it. Here a single sign affects a

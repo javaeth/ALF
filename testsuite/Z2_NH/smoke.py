@@ -63,16 +63,11 @@ def smoke(root, lattice):
     assert 'Symm. decomp of the hopping bonds T' in ' '.join(info.split())
     assert float(re.search(r'Precision Green.*:\s+\S+\s+(\S+)', info)[1]) < 1e-10
     assert 'Glob Acceptance' not in (root/'first/info').read_text()
-    assert 'OrbitalQRInterval (slices) 1' in ' '.join((root/'first/info').read_text().split())
-    simulate(root/'default', one.replace('GaugeScreen=.true.,', '').replace('OrbitalQRInterval=1,', '')
-             .replace(', Symm=.true.', ''))
-    simulate(root/'legacy', one.replace(' NSweep=', ' Nwrap=1, NSweep='))
-    assert 'Legacy Nwrap ignored' in (root/'legacy/info').read_text()
-    simulate(root/'bad_wrap', one.replace(' NSweep=', ' Nwrap=10, NSweep='), failure='Remove Nwrap')
+    simulate(root/'default', one.replace('GaugeScreen=.true.,', '').replace(', Symm=.true.', ''))
+    simulate(root/'bad_wrap', one.replace(' NSweep=', ' Nwrap=10, NSweep='), failure='Nwrap has no effect')
     assert 'Local gauge screening enabled T' in ' '.join((root/'default/info').read_text().split())
     for name in ['confout_0', 'confout_z2.meta', *(f'{obs}_scal' for obs in NAMES)]:
         assert (root/'default'/name).read_bytes() == (root/'first'/name).read_bytes()
-        assert (root/'legacy'/name).read_bytes() == (root/'first'/name).read_bytes()
     simulate(root/'joint', one.replace('GaugeScreen=.true.', 'GaugeScreen=.false.'))
     assert 'Local gauge screening enabled F' in ' '.join((root/'joint/info').read_text().split())
     simulate(root/'frozen', one.replace('Ham_h=0.55d0','Ham_h=0.d0'),
@@ -102,7 +97,7 @@ def smoke(root, lattice):
     simulate(root/'bad_sign', one, root/'first', 'Expected real Ising signs', True)
     simulate(root/'bad_meta', one.replace('N_part=3','N_part=2'), root/'first', 'Incompatible checkpoint')
     for key, old, new in [('Ham_h','0.55d0','-1.d0'), ('Projector','.true.','.false.'),
-                          ('Theta','0.25d0','0.24d0'), ('Ltau','0','1'), ('OrbitalQRInterval','1','2')]:
+                          ('Theta','0.25d0','0.24d0'), ('Ltau','0','1')]:
         simulate(root/key, one.replace(f'{key}={old}',f'{key}={new}'), failure='Z2_NH:')
     print(lattice, 'integrated projector and restart passed')
 
