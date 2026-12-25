@@ -11,7 +11,7 @@ module Dense_projector_mod
   integer, parameter, public :: dense_no_convergence=4, dense_lapack_error=5
   integer, parameter, public :: dense_rank_loss=6, dense_unstable=7
   public :: projector_threads
-  public :: slice_exp, project, thin_qr, slice_logdet, overlap_logdet
+  public :: slice_exp, project, overlap_green, thin_qr, slice_logdet, overlap_logdet
   interface
     subroutine dgeqrf(m,n,a,lda,tau,work,lwork,info)
       import dp
@@ -262,10 +262,9 @@ contains
     integer, intent(in) :: m
     real(dp), intent(out) :: logabsdet,G(:,:)
     integer, intent(out) :: status
-    real(dp), allocatable :: qr(:,:),ql(:,:),next(:,:),c(:,:),lu(:,:),y(:,:),residual(:,:)
-    integer, allocatable :: pivot(:)
-    real(dp) :: logr,logl,scale,resnorm
-    integer :: n,particles,nt,t,j,info,err(2)
+    real(dp), allocatable :: qr(:,:),ql(:,:),next(:,:)
+    real(dp) :: logr,logl
+    integer :: n,particles,nt,t,err(2)
     G=0.d0
     logabsdet=-huge(1.d0)
     status=dense_bad_input
@@ -308,6 +307,21 @@ contains
     !$omp end parallel sections
     status=maxval(err)
     if (status/=0) return
+    call overlap_green(ql,qr,logabsdet,G,status)
+    if (status==dense_success) logabsdet=logabsdet+logr+logl
+  end subroutine project
+
+  ! log|det(ql^T qr)| and G = 1 - qr (ql^T qr)^-1 ql^T for orthonormal columns.
+  subroutine overlap_green(ql,qr,logabsdet,G,status)
+    real(dp), intent(in) :: ql(:,:),qr(:,:)
+    real(dp), intent(out) :: logabsdet,G(:,:)
+    integer, intent(out) :: status
+    real(dp), allocatable :: c(:,:),lu(:,:),y(:,:),residual(:,:)
+    integer, allocatable :: pivot(:)
+    real(dp) :: scale,resnorm
+    integer :: n,particles,j,info
+    n=size(qr,1); particles=size(qr,2)
+    G=0.d0; logabsdet=0.d0
     allocate(c(particles,particles),lu(particles,particles),pivot(particles),y(particles,n))
     c=matmul(transpose(ql),qr)
     lu=c
@@ -318,7 +332,6 @@ contains
     if (info>0) return
     status=dense_nonfinite
     if (.not.all(ieee_is_finite(lu))) return
-    logabsdet=logr+logl
     do j=1,particles
       logabsdet=logabsdet+log(abs(lu(j,j)))
     end do
@@ -342,5 +355,5 @@ contains
     status=dense_nonfinite
     if (.not.all(ieee_is_finite(G))) return
     status=dense_success
-  end subroutine project
+  end subroutine overlap_green
 end module Dense_projector_mod

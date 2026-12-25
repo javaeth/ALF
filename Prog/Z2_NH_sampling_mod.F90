@@ -3,8 +3,8 @@ module Z2_NH_sampling_mod
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite,ieee_value,ieee_negative_inf
   use Dense_projector_mod, only: projector_threads, slice_exp, project, thin_qr, slice_logdet
   use Z2_NH_model_mod, only: assemble_kinetic
-  use Z2_NH_split_mod, only: split_move,split_factors,split_slice,split_environment,split_propose, &
-    split_commit,full_exponential
+  use Z2_NH_split_mod, only: split_move,split_factors,times_slice,split_environment,split_propose, &
+    split_commit,orthonormalize,split_project,full_exponential
   use Random_Wrap, only: ranf_wrap
   use Control, only: Control_upgrade,Control_PrecisionG
   implicit none
@@ -81,9 +81,9 @@ contains
     integer, intent(out) :: status
     integer, optional, intent(in) :: gauss_site
     integer, optional, intent(in) :: splitting   ! default full_exponential
-    real(dp), allocatable, optional, intent(out) :: slices(:,:,:)
-    real(dp), allocatable :: K(:,:),B(:,:,:),factor(:,:)
-    real(dp) :: loggauge,logdet,loglinks,theta
+    real(dp), allocatable, optional, intent(out) :: slices(:,:,:)   ! full exponential only
+    real(dp), allocatable :: K(:,:),B(:,:,:)
+    real(dp) :: loggauge,logdet,loglinks
     integer :: scheme,n,nt,t,err(size(z,2)),edge
     integer, allocatable :: ket(:,:)
     G=0._dp; logW=ieee_value(0._dp,ieee_negative_inf); status=2
@@ -98,39 +98,40 @@ contains
     ! The inserted X star exactly cancels the seam in the temporal transfer,
     ! including at h=0. The +X boundary is unchanged. Use the original
     ! gauge weight above, and the transformed signs only in the hopping.
+    status=2
+    if (any(bonds<1) .or. any(bonds>n) .or. any(bonds(1,:)==bonds(2,:))) return
     if (present(gauss_site)) then
-      status=2
       if (gauss_site<1.or.gauss_site>n) return
+    endif
+    scheme=full_exponential
+    if (present(splitting)) scheme=splitting
+    if (scheme/=full_exponential) then
+      if (.not.ieee_is_finite(coupling)) return
+      call split_project(z,bonds,dt*coupling/scheme,scheme,P,logdet,G,status,gauss_site)
+      call finish
+      return
+    endif
+    if (present(gauss_site)) then
       allocate(ket(size(z,1),nt/2))
       ket=z(:,:nt/2)
       do edge=1,size(bonds,2)
         if (any(bonds(:,edge)==gauss_site)) ket(2*edge-1:2*edge,:)=-ket(2*edge-1:2*edge,:)
       enddo
     endif
-    scheme=full_exponential
-    if (present(splitting)) scheme=splitting
-    theta=dt*coupling/max(1,scheme)
     allocate(B(n,n,nt))
-    !$omp parallel private(K,factor) num_threads(projector_threads(nt))
-    allocate(K(n,n),factor(3,size(bonds,2)))
+    !$omp parallel private(K) num_threads(projector_threads(nt))
+    allocate(K(n,n))
     !$omp do schedule(static)
     do t=1,nt
       if (present(gauss_site).and.t<=nt/2) then
         call assemble_kinetic(bonds,ket(:,t),coupling,K,err(t))
-        if (scheme/=full_exponential) call split_factors(ket(:,t),theta,factor)
       else
         call assemble_kinetic(bonds,z(:,t),coupling,K,err(t))
-        if (scheme/=full_exponential) call split_factors(z(:,t),theta,factor)
       endif
-      if (err(t)/=0) cycle
-      if (scheme/=full_exponential) then
-        call split_slice(bonds,factor,B(:,:,t),scheme)
-      else
-        call slice_exp(K,dt,B(:,:,t),err(t))
-      endif
+      if (err(t)==0) call slice_exp(K,dt,B(:,:,t),err(t))
     end do
     !$omp end do
-    deallocate(K,factor)
+    deallocate(K)
     !$omp end parallel
     do t=1,nt
       status=err(t)
@@ -139,15 +140,16 @@ contains
     ! Insert (-1)^n after the last ket hop for both identical spins.
     if (present(gauss_site)) B(gauss_site,:,nt/2)=-B(gauss_site,:,nt/2)
     call project(B,P,nt/2,logdet,G,status)
-    if (status/=0) return
-    logW=loggauge+2._dp*logdet
-    ! Remove the extensive field-independent term before subtracting log weights.
-    if (present(relative)) relative=loglinks+2._dp*logdet
-    if (.not.ieee_is_finite(logW) .or. .not.all(ieee_is_finite(G))) then
-      status=2
-      return
-    end if
-    if (present(slices)) call move_alloc(B,slices)
+    call finish
+    if (status==0 .and. present(slices)) call move_alloc(B,slices)
+  contains
+    subroutine finish
+      if (status/=0) return
+      logW=loggauge+2._dp*logdet
+      ! Remove the extensive field-independent term before subtracting log weights.
+      if (present(relative)) relative=loglinks+2._dp*logdet
+      if (.not.ieee_is_finite(logW) .or. .not.all(ieee_is_finite(G))) status=2
+    end subroutine
   end subroutine evaluate_history
 
   pure logical function metropolis_accept(logold,lognew,u) result(accept)
@@ -170,7 +172,9 @@ contains
     logical, optional, intent(in) :: gauge_screen
     integer, optional, intent(in) :: splitting   ! default full_exponential
     integer, allocatable :: candidate(:,:)
-    real(dp), allocatable :: slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:),W(:,:),fresh(:,:)
+    real(dp), allocatable :: slices(:,:,:),left(:,:,:),right(:,:),K(:,:),proposed(:,:)
+    ! Bond product: transposed orbitals L^T for each slice and R^T, and W.
+    real(dp), allocatable :: bra(:,:,:),ket(:,:),W(:,:),fresh(:,:)
     type(split_move) :: move
     integer :: a,t,nt,n,particles,code,delta_kinks,scheme
     real(dp) :: u
@@ -186,29 +190,45 @@ contains
     split=scheme/=full_exponential
     theta=dt*coupling/max(1,scheme)
     ! Recompute old state; reject malformed/zero-weight restarts before any move.
-    call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,slices=slices,splitting=scheme)
+    if (split) then
+      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,splitting=scheme)
+    else
+      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,slices=slices)
+    endif
     if (status/=0) return
     allocate(candidate(size(z,1),size(z,2)))
     if (screen) logtanh=log_kink(h,dt)
     ! Sweep-local cache. The suffix contains only unvisited slices. The
     ! rolling prefix is advanced exactly once with the final accepted B_t.
     n=size(P,1); particles=size(P,2); nt=size(z,2)
-    allocate(left(n,particles,nt),right(n,particles),K(n,n),proposed(n,n))
-    if (split) allocate(move%factor(3,size(bonds,2)),W(n,n),fresh(n,n))
-    left(:,:,nt)=P
-    right=P
-    scale=0._dp
-    do t=nt-1,1,-1
-      if (particles==0) exit
-      left(:,:,t)=matmul(transpose(slices(:,:,t+1)),left(:,:,t+1))
-      call thin_qr(left(:,:,t),scale,status)
-      if (status/=0) return
-    enddo
+    if (split) then
+      allocate(move%factor(3,size(bonds,2)),W(n,n),fresh(n,n),bra(particles,n,nt))
+      ket=transpose(P)
+      bra(:,:,nt)=ket
+      do t=nt,2,-1
+        bra(:,:,t-1)=bra(:,:,t)
+        call split_factors(z(:,t),theta,move%factor)
+        call times_slice(bra(:,:,t-1),bonds,move%factor,scheme,'B')
+        call orthonormalize(bra(:,:,t-1),scale,status)
+        if (status/=0) return
+      enddo
+    else
+      allocate(left(n,particles,nt),right(n,particles),K(n,n),proposed(n,n))
+      left(:,:,nt)=P
+      right=P
+      scale=0._dp
+      do t=nt-1,1,-1
+        if (particles==0) exit
+        left(:,:,t)=matmul(transpose(slices(:,:,t+1)),left(:,:,t+1))
+        call thin_qr(left(:,:,t),scale,status)
+        if (status/=0) return
+      enddo
+    endif
     scale=0._dp
     do t=1,nt
       if (split) then
         call split_factors(z(:,t),theta,move%factor)
-        call split_environment(left(:,:,t),slices(:,:,t),right,W,logdet,status)
+        call split_environment(bra(:,:,t),bonds,move%factor,scheme,ket,W,logdet,status)
       else
         call slice_logdet(left(:,:,t),slices(:,:,t),right,logdet,status)
       endif
@@ -286,17 +306,24 @@ contains
         endif
       enddo
       if (split) then
-        call split_slice(bonds,move%factor,slices(:,:,t),scheme)
         ! W restarts from scratch at each slice. Report the drift of the updates.
-        call split_environment(left(:,:,t),slices(:,:,t),right,fresh,logdet,status)
+        call split_environment(bra(:,:,t),bonds,move%factor,scheme,ket,fresh,logdet,status)
         if (status/=0) return
         call Control_PrecisionG(cmplx(fresh,0._dp,dp),cmplx(W,0._dp,dp),n)
+        call times_slice(ket,bonds,move%factor,scheme,'T')
+        call orthonormalize(ket,scale,status)
+        if (status/=0) return
+      else
+        if (t==nt.or.particles==0) cycle
+        right=matmul(slices(:,:,t),right)
+        call thin_qr(right,scale,status)
+        if (status/=0) return
       endif
-      if (t==nt.or.particles==0) cycle
-      right=matmul(slices(:,:,t),right)
-      call thin_qr(right,scale,status)
-      if (status/=0) return
     enddo
+    if (split) then
+      call evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,splitting=scheme)
+      return
+    endif
     ! Recompute the midpoint from the final accepted slices.
     call project(slices,P,nt/2,trial,G,status)
     if (status/=0) return

@@ -16,14 +16,19 @@
 ! in bond b changes B by a matrix U diag(D,..) V^T of rank at most r, twice this
 ! number, without any truncation. With W = R (L^T B R)^-1 L^T the determinant
 ! ratio is det(1 + diag(D,..) V^T W U), of size r.
+!
+! No slice is ever stored as a matrix. Occupied orbitals are kept as rows, x of
+! shape (particles, sites), so that a bond factor combines two contiguous columns.
 module Z2_NH_split_mod
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-  use Dense_projector_mod, only: dense_success, dense_zero_weight, dense_nonfinite, dense_lapack_error
+  use Dense_projector_mod, only: dense_success, dense_zero_weight, dense_nonfinite, dense_lapack_error, &
+    projector_threads, thin_qr, overlap_green
   implicit none
   private
   integer, parameter :: dp=kind(0.d0)
   integer, parameter, public :: full_exponential=0, asymmetric_bonds=1, symmetric_bonds=2
-  public :: split_move, split_factors, split_slice, split_environment, split_propose, split_commit
+  public :: split_move, split_factors, times_slice, split_environment, split_propose, split_commit
+  public :: orthonormalize, split_project
 
   ! Bond factors of the current slice and scratch space of the last proposal.
   type split_move
@@ -73,38 +78,104 @@ contains
     enddo
   end subroutine
 
-  pure subroutine split_slice(bonds,factor,B,splitting)
+  ! Multiply x from the right by one slice: B ('B') or its transpose ('T').
+  pure subroutine times_slice(x,bonds,factor,splitting,op)
+    real(dp), intent(inout) :: x(:,:)
     integer, intent(in) :: bonds(:,:),splitting
     real(dp), intent(in) :: factor(:,:)
-    real(dp), intent(out) :: B(:,:)
-    integer :: k
-    B=0._dp
-    do k=1,size(B,1)
-      B(k,k)=1._dp
-    enddo
-    do k=1,size(bonds,2)
-      call times_factor(B,bonds(1,k),bonds(2,k),factor(:,k),.false.)
-    enddo
-    if (splitting==asymmetric_bonds) return
-    do k=size(bonds,2),1,-1
-      call times_factor(B,bonds(1,k),bonds(2,k),factor(:,k),.false.)
+    character, intent(in) :: op
+    integer :: k,nb,pass
+    nb=size(bonds,2)
+    do pass=1,splitting
+      ! B = F_1 .. F_nb (F_nb .. F_1). The transpose reverses the order, which
+      ! only matters for the asymmetric product.
+      if ((pass==1).eqv.(op=='B'.or.splitting==symmetric_bonds)) then
+        do k=1,nb
+          call times_factor(x,bonds(1,k),bonds(2,k),factor(:,k),op=='T')
+        enddo
+      else
+        do k=nb,1,-1
+          call times_factor(x,bonds(1,k),bonds(2,k),factor(:,k),op=='T')
+        enddo
+      endif
     enddo
   end subroutine
 
-  ! W = R (L^T B R)^-1 L^T and log|det(L^T B R)| from scratch.
-  subroutine split_environment(left,B,right,W,logdet,status)
-    real(dp), intent(in) :: left(:,:),B(:,:),right(:,:)
+  ! Orthonormalize the rows of x and add log|det R| to logscale.
+  subroutine orthonormalize(x,logscale,status)
+    real(dp), intent(inout) :: x(:,:),logscale
+    integer, intent(out) :: status
+    real(dp), allocatable :: q(:,:)
+    status=dense_success
+    if (size(x,1)==0) return
+    q=transpose(x)
+    call thin_qr(q,logscale,status)
+    x=transpose(q)
+  end subroutine
+
+  ! Midpoint Green function and log|det| of a complete history of an even
+  ! number of slices. With gauss_site the ket fields around this site are
+  ! reversed and its row changes sign after the last ket slice.
+  subroutine split_project(z,bonds,theta,splitting,P,logdet,G,status,gauss_site)
+    integer, intent(in) :: z(:,:),bonds(:,:),splitting
+    real(dp), intent(in) :: theta,P(:,:)
+    real(dp), intent(out) :: logdet,G(:,:)
+    integer, intent(out) :: status
+    integer, optional, intent(in) :: gauss_site
+    real(dp), allocatable :: x(:,:),factor(:,:),ket(:,:),bra(:,:)
+    real(dp) :: scale(2)
+    integer :: side,k,t,b,m,field(size(z,1)),err(2)
+    m=size(z,2)/2
+    scale=0._dp; err=dense_success
+    !$omp parallel do num_threads(projector_threads(2)) private(x,factor,k,t,b,field)
+    do side=1,2
+      x=transpose(P)
+      allocate(factor(3,size(bonds,2)))
+      do k=1,m
+        t=merge(k,2*m+1-k,side==1)
+        field=z(:,t)
+        if (side==1.and.present(gauss_site)) then
+          do b=1,size(bonds,2)
+            if (any(bonds(:,b)==gauss_site)) field(2*b-1:2*b)=-field(2*b-1:2*b)
+          enddo
+        endif
+        call split_factors(field,theta,factor)
+        call times_slice(x,bonds,factor,splitting,merge('T','B',side==1))
+        call orthonormalize(x,scale(side),err(side))
+        if (err(side)/=dense_success) exit
+      enddo
+      if (side==1) then
+        if (present(gauss_site)) x(:,gauss_site)=-x(:,gauss_site)
+        ket=transpose(x)
+      else
+        bra=transpose(x)
+      endif
+      deallocate(factor)
+    enddo
+    !$omp end parallel do
+    logdet=0._dp; G=0._dp
+    status=maxval(err)
+    if (status/=dense_success) return
+    call overlap_green(bra,ket,logdet,G,status)
+    logdet=logdet+sum(scale)
+  end subroutine
+
+  ! W = R (L^T B R)^-1 L^T and log|det(L^T B R)| from scratch, bra=L^T, ket=R^T.
+  subroutine split_environment(bra,bonds,factor,splitting,ket,W,logdet,status)
+    real(dp), intent(in) :: bra(:,:),factor(:,:),ket(:,:)
+    integer, intent(in) :: bonds(:,:),splitting
     real(dp), intent(out) :: W(:,:),logdet
     integer, intent(out) :: status
     real(dp), allocatable :: propagated(:,:),overlap(:,:),solved(:,:)
     integer, allocatable :: pivot(:)
     integer :: n,p,j,info
-    n=size(right,1); p=size(right,2)
+    p=size(ket,1); n=size(ket,2)
     W=0._dp; logdet=0._dp; status=dense_success
     if (p==0) return
-    allocate(propagated(n,p),overlap(p,p),solved(p,n),pivot(p))
-    call dgemm('N','N',n,p,n,1._dp,B,n,right,n,0._dp,propagated,n)
-    call dgemm('T','N',p,p,n,1._dp,left,n,propagated,n,0._dp,overlap,p)
+    propagated=bra
+    call times_slice(propagated,bonds,factor,splitting,'B')
+    allocate(overlap(p,p),pivot(p))
+    call dgemm('N','T',p,p,n,1._dp,propagated,p,ket,p,0._dp,overlap,p)
     call dgetrf(p,p,overlap,p,pivot,info)
     status=dense_lapack_error
     if (info<0) return
@@ -113,11 +184,11 @@ contains
     do j=1,p
       logdet=logdet+log(abs(overlap(j,j)))
     enddo
-    solved=transpose(left)
+    solved=bra
     call dgetrs('N',p,n,overlap,p,pivot,solved,p,info)
     status=dense_lapack_error
     if (info/=0) return
-    call dgemm('N','N',n,n,p,1._dp,right,n,solved,p,0._dp,W,n)
+    call dgemm('T','N',n,n,p,1._dp,ket,p,solved,p,0._dp,W,n)
     status=dense_nonfinite
     if (ieee_is_finite(logdet) .and. all(ieee_is_finite(W))) status=dense_success
   end subroutine
