@@ -181,7 +181,9 @@ source ./configure.sh GNU noMPI MKL
 make -j6 all
 ```
 
-This links the sequential MKL, so OpenMP threads stay under the control of ALF. Native instructions are opt-in because a binary built on a newer CPU may fail on older nodes.
+On Helma use `source ./configure.sh HELMA noMPI` or `HELMA MPI`. It takes BLAS from AMD BLIS and LAPACK from MKL, because MKL is slower on AMD CPUs. BLIS runs on one thread per process. Job scripts need no extra module.
+
+The GNU option links the sequential MKL, so OpenMP threads stay under the control of ALF. Native instructions are opt-in because a binary built on a newer CPU may fail on older nodes.
 
 ```bash
 make -j6 all Z2_ARCH_FLAGS="-march=native -mprefer-vector-width=512"

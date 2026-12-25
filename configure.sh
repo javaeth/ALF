@@ -515,12 +515,15 @@ case $MACHINE in
     module load intel/2025.3.1
     module load intelmpi/2021.17.0
     module load mkl/2024.2.2
+    module load amdblis/5.1-gcc11.5.0
 
     F90OPTFLAGS="$INTELLLVMOPTFLAGS"
     F90USEFULFLAGS="$INTELLLVMUSEFULFLAGS"
     ALF_FC="$INTELLLVMCOMPILER"
     find_mkl_flag || return 1
-    LIB_BLAS_LAPACK="${INTELMKL}"
+    # The nodes have AMD CPUs. Take BLAS from AMD BLIS (sequential) and LAPACK
+    # from MKL. The order matters, both contain BLAS.
+    LIB_BLAS_LAPACK="-L${AMDBLIS_ROOT}/lib -Wl,-rpath,${AMDBLIS_ROOT}/lib -lblis ${INTELMKL}"
     if [ "${HDF5_ENABLED}" = "1" ]; then
       set_intelcc
       set_intelcxx
