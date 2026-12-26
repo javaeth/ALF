@@ -379,10 +379,11 @@ Program Main
         endif
         
         if (dense) then
+           ! The equal-time cut is the middle of the history, also with a window Beta.
            call set_N_Global_tau(0)
            call set_N_Global_tau_MALA(0)
-           call set_LOBS_ST(Thtrot)
-           call set_LOBS_EN(Thtrot)
+           call set_LOBS_ST(Ltrot/2)
+           call set_LOBS_EN(Ltrot/2)
            call nsigma%make(ham%dense_field_count(), Ltrot)
            nsigma%t = 1
            nsigma%flip_protocol = 1
@@ -710,7 +711,7 @@ Program Main
            DO NSW = 1, get_NSweep()
               if (dense) then
                  call ham%dense_sweep(GR)
-                 call ham%Obser(GR, Phase, Thtrot, 1.d0)
+                 call ham%Obser(GR, Phase, Ltrot/2, 1.d0)
                  cycle
               endif
 

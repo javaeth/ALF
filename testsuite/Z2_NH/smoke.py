@@ -117,6 +117,20 @@ def smoke(root, lattice):
     for name in ['Ham_h_gt', 'Ham_h_lt']:
         simulate(root/f'frozen_{name}', one.replace(f'{name}=0.55d0', f'{name}=0.d0'),
                  failure='Require Ham_h_gt, Ham_h_lt > 0')
+    # A window Beta adds slices. Time-displaced measurements only read the fields.
+    window = one.replace('Theta=0.25d0', 'Theta=0.25d0, Beta=0.5d0').replace(' NSweep=', ' Nwrap=2, NSweep=')
+    static = simulate(root/'window', window)
+    assert simulate(root/'displaced', window.replace('Ltau=0', 'Ltau=1')) == static
+    assert (root/'displaced/confout_0').read_bytes() == (root/'window/confout_0').read_bytes()
+    channels = 2*(2 if lattice == 'Square' else 3)
+    for obs in ['GreenGtTau', 'GreenLtTau', 'PairTau']:
+        assert not (root/'window'/f'{obs}_scal').exists()
+        values = re.split(r'[(),\s]+', (root/'displaced'/f'{obs}_scal').read_text().splitlines()[0].strip())[1:-1:2]
+        assert len(values) == channels*5 and all(math.isfinite(float(v)) for v in values)
+    assert float(re.search(r'Precision tau.*:\s+\S+\s+(\S+)', (root/'displaced/info').read_text())[1]) < 1e-10
+    simulate(root/'odd_window', window.replace('Beta=0.5d0', 'Beta=0.375d0'), failure='Beta/Dtau must be an even')
+    simulate(root/'exponential_tau', window.replace('Ltau=0', 'Ltau=1').replace('GaugeScreen=', 'FullExponential=.true., GaugeScreen='),
+             failure='require FullExponential=F')
     # Each choice of slice restarts exactly, and the three sample different weights.
     results = [first]
     for name, old, new, line in [

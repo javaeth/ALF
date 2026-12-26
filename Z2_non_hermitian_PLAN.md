@@ -63,6 +63,8 @@ The only time discretization is between the kinetic and transverse terms. The fu
 
 > **Amendment, 26 December 2026.** Each field now has its own transverse field, `Ham_h_gt` for the odd fields > and `Ham_h_lt` for the even fields <. Read h in this plan as the value belonging to the field a, so x and w depend on a. For unequal values $S H(h^>,h^<) S^{-1}=H(h^<,h^>)^\dagger$ replaces $SHS^{-1}=H^\dagger$. See [separate transverse fields](testsuite/Z2_NH/README.md#separate-transverse-fields).
 
+> **Second amendment, 26 December 2026.** `Ltau=1` with a window `Beta` measures time-displaced nearest-neighbor propagators. The history then has (2Θ + Beta)/Δτ slices and m remains its middle. Requirements of `Ltau=0` in this plan no longer apply to `Z2_NH`. See [time-displaced observables](testsuite/Z2_NH/README.md#time-displaced-observables).
+
 For one temporal link let $w(s',s)=\cosh x$ for equal signs and $\sinh x$ for opposite signs. With normalized trial states the contribution of a complete history is
 $$
  W(z)=2^{-F}e^{Fx}

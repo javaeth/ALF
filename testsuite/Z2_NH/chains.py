@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import subprocess
 import numpy as np
+from displaced_reference import reference
 from smoke import INPUTS, ROOT, NAMES, scalar
 
 # lattice, p per spin, g, (h>, h<), dt, Theta, slice
@@ -16,8 +17,10 @@ CASES = {
     'symmetric': ('Square', 1, .8, (.55, .55), .25, .25, SYMM),
     'asymmetric': ('Square', 1, .8, (.55, .55), .25, .25, ASYM),
     'unequal': ('Square', 1, .8, (.4, .9), .25, .25, SYMM),
+    'displaced': ('Square', 1, .8, (.4, .9), .25, .25, SYMM+', Beta=.5'),
     'unequal_asym': ('Square', 1, .8, (.4, .9), .25, .25, ASYM),
 }
+DISPLACED = ['GreenGtTau', 'GreenLtTau', 'PairTau']
 CHAINS, WARM, BINS, SWEEPS, BLOCK = 4, 20, 240, 20, 10
 
 
@@ -39,7 +42,7 @@ def chain(task):
  {slices}
 /
 &VAR_QMC
- NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau=0
+ NSweep={SWEEPS}, NBin={WARM+BINS}, Sequential=.true., Ltau={int('Beta' in slices)}
 /
 &VAR_errors
  N_skip={WARM}, N_rebin={BLOCK}
@@ -51,7 +54,27 @@ def chain(task):
     assert data.shape == (BINS+WARM, 4)
     np.testing.assert_allclose(data[:, 3], 2*p/4, atol=1e-10)
     np.testing.assert_allclose(data[:, 0], data[:, 1]+data[:, 2], atol=1e-10)
+    if 'Beta' in slices:
+        return np.hstack([vector(run/f'{obs}_scal')[WARM:] for obs in DISPLACED])
     return data[WARM:, :3]
+
+
+def vector(path):
+    rows = [line.replace('(', ' ').replace(')', ' ').replace(',', ' ').split() for line in path.read_text().splitlines()]
+    return np.array(rows, dtype=float)[:, 1:-1:2]
+
+
+def report_displaced(data, target):
+    blocks = data.reshape(-1, BLOCK, data.shape[-1]).mean(axis=1)
+    means = blocks.mean(axis=0)
+    se = blocks.std(axis=0, ddof=1)/np.sqrt(len(blocks))
+    pull = (means-target)/se
+    for i, name in enumerate(DISPLACED):
+        k = slice(i*len(target)//3, (i+1)*len(target)//3)
+        print(json.dumps(dict(case='displaced', observable=name, mean=means[k].round(5).tolist(),
+                              blocked_se=se[k].round(5).tolist(), reference=target[k].round(5).tolist(),
+                              largest_pull=float(abs(pull[k]).max()))), flush=True)
+    assert np.all(abs(pull) <= 5), pull
 
 
 def report(name, data, target):
@@ -89,4 +112,9 @@ if __name__ == '__main__':
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(chain, [(args.directory, case, i) for case in CASES for i in range(CHAINS)]))
     for j, case in enumerate(CASES):
-        report(case, np.array(results[j*CHAINS:(j+1)*CHAINS]), targets[case])
+        data = np.array(results[j*CHAINS:(j+1)*CHAINS])
+        if case == 'displaced':
+            # Direction a1, then a2. Forward, then backward. tau = 0, 1, 2 slices.
+            report_displaced(data, reference('square', (.4, .9), True).reshape(-1))
+        else:
+            report(case, data, targets[case])

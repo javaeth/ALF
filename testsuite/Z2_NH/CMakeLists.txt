@@ -1,6 +1,6 @@
 set(prog_dir "${CMAKE_CURRENT_SOURCE_DIR}/../../Prog")
 list(REMOVE_ITEM FLAG_LIST "-ffast-math")
-set(nh_targets test_dense test_geometry test_cycles test_split model_sampling_test history_driver)
+set(nh_targets test_dense test_geometry test_cycles test_split test_displaced model_sampling_test history_driver)
 if(NOT "${FLAG_LIST}" MATCHES "-DMPI")
   list(APPEND nh_targets test_balance)
 endif()
@@ -9,9 +9,9 @@ foreach(name ${nh_targets})
   target_include_directories(${name} PRIVATE ${prog_dir} ${prog_dir}/../Libraries/Modules)
   target_compile_options(${name} PRIVATE ${FLAG_LIST})
   target_link_libraries(${name} PRIVATE
-    ${prog_dir}/Z2_NH_sampling_mod.o ${prog_dir}/Z2_NH_split_mod.o ${prog_dir}/Z2_NH_model_mod.o
+    ${prog_dir}/Z2_NH_sampling_mod.o ${prog_dir}/Z2_NH_split_mod.o ${prog_dir}/Z2_NH_model_mod.o ${prog_dir}/Z2_observables_mod.o
     ${prog_dir}/Dense_projector_mod.o ${prog_dir}/Predefined_Latt_mod.o
-    ${prog_dir}/control_mod.o ${LIB_LIST})
+    ${prog_dir}/observables_mod.o ${prog_dir}/control_mod.o ${LIB_LIST})
   if(NOT name STREQUAL "history_driver")
     add_test(NAME Z2_NH_${name} COMMAND ${name})
   endif()

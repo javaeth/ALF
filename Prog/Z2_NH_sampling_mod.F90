@@ -6,11 +6,11 @@ module Z2_NH_sampling_mod
   use Z2_NH_split_mod, only: split_move,split_factors,times_slice,split_environment,split_propose, &
     split_commit,orthonormalize,split_project,split_wrap,full_exponential
   use Random_Wrap, only: ranf_wrap
-  use Control, only: Control_upgrade,Control_PrecisionG
+  use Control, only: Control_upgrade,Control_PrecisionG,Control_Precision_tau
   implicit none
   private
   integer, parameter :: dp=kind(0.d0)
-  public :: gauge_log_weight,evaluate_history,metropolis_accept,sweep
+  public :: gauge_log_weight,evaluate_history,metropolis_accept,sweep,displaced_hops
   abstract interface
     function uniform_draw() result(u)
       import dp
@@ -158,6 +158,99 @@ contains
       if (.not.ieee_is_finite(logW) .or. .not.all(ieee_is_finite(G))) status=2
     end subroutine
   end subroutine evaluate_history
+
+  ! Time-displaced Green function between the two sites of every bond (i,j).
+  ! Time zero lies between the slices first and first+1, in the middle of their
+  ! transverse transfer. For tau = 0..steps slices
+  !   hops(1,b,tau) = <c_j(tau) c_i^dagger(0)>,  hops(2,b,tau) = <c_i(tau) c_j^dagger(0)>.
+  ! G(tau,0) = B_(first+tau) .. B_(first+1) G(0) would pick up growing occupied
+  ! components from rounding. Every equal-time G(t) is a projector and
+  ! G(tau,0) = G(t) G(tau,0) holds exactly at the later time t. Applying it after
+  ! each interval slices removes these components. The change is the rounding
+  ! error and is reported as Precision tau. Bond products only.
+  subroutine displaced_hops(z,bonds,coupling,dt,P,first,steps,splitting,interval,hops,status)
+    integer, intent(in) :: z(:,:),bonds(:,:),first,steps,splitting,interval
+    real(dp), intent(in) :: coupling,dt,P(:,:)
+    real(dp), intent(out) :: hops(:,:,0:)
+    integer, intent(out) :: status
+    ! Orbitals are stored as rows and Y = G(tau,0)^T, as in the split module.
+    real(dp), allocatable :: bra(:,:,:),row(:,:),ket(:,:),Y(:,:),drifted(:,:),factor(:,:)
+    real(dp) :: theta,scale
+    integer :: n,particles,nt,t,tau,b,last
+    n=size(P,1); particles=size(P,2); nt=size(z,2)
+    hops=0._dp; scale=0._dp; status=2
+    if (splitting==full_exponential .or. interval<1 .or. steps<0) return
+    if (first<1 .or. first+steps>=nt) return
+    if (size(hops,1)/=2 .or. size(hops,2)/=size(bonds,2) .or. ubound(hops,3)/=steps) return
+    theta=dt*coupling/splitting
+    last=steps/interval
+    allocate(bra(particles,n,0:last),factor(3,size(bonds,2)),Y(n,n))
+    ! L at the times 0, interval, .. last*interval of the window.
+    row=transpose(P)
+    do t=nt,first,-1
+      if (t<nt) then
+        call split_factors(z(:,t+1),theta,factor)
+        call times_slice(row,bonds,factor,splitting,'B')
+      endif
+      tau=t-first
+      if (mod(tau,interval)/=0) cycle
+      call orthonormalize(row,scale,status)
+      if (status/=0) return
+      if (tau<=steps) bra(:,:,tau/interval)=row
+    enddo
+    ket=transpose(P)
+    do t=1,first
+      call split_factors(z(:,t),theta,factor)
+      call times_slice(ket,bonds,factor,splitting,'T')
+      if (mod(first-t,interval)/=0) cycle
+      call orthonormalize(ket,scale,status)
+      if (status/=0) return
+    enddo
+    Y=0._dp
+    do b=1,n
+      Y(b,b)=1._dp
+    enddo
+    do tau=0,steps
+      if (tau>0) then
+        call split_factors(z(:,first+tau),theta,factor)
+        call times_slice(ket,bonds,factor,splitting,'T')
+        call times_slice(Y,bonds,factor,splitting,'T')
+      endif
+      if (mod(tau,interval)==0) then
+        if (tau>0) then
+          call orthonormalize(ket,scale,status)
+          if (status/=0) return
+          drifted=Y
+        endif
+        call remove_occupied(bra(:,:,tau/interval))
+        if (status/=0) return
+        if (tau>0) call Control_Precision_tau(cmplx(Y,0._dp,dp),cmplx(drifted,0._dp,dp),n)
+      endif
+      do b=1,size(bonds,2)
+        hops(1,b,tau)=Y(bonds(1,b),bonds(2,b))
+        hops(2,b,tau)=Y(bonds(2,b),bonds(1,b))
+      enddo
+    enddo
+    status=2
+    if (all(ieee_is_finite(hops))) status=0
+  contains
+    ! Y -> Y G(t)^T with G(t) = 1 - R (L^T R)^-1 L^T.
+    subroutine remove_occupied(bra_t)
+      real(dp), intent(in) :: bra_t(:,:)
+      real(dp) :: overlap(particles,particles),solved(particles,n),yl(n,particles)
+      integer :: pivot(particles),info
+      status=0
+      if (particles==0) return
+      call dgemm('N','T',particles,particles,n,1._dp,bra_t,particles,ket,particles,0._dp,overlap,particles)
+      solved=bra_t
+      call dgesv(particles,n,overlap,particles,pivot,solved,particles,info)
+      status=2
+      if (info/=0) return
+      call dgemm('N','T',n,particles,n,1._dp,Y,n,solved,particles,0._dp,yl,n)
+      call dgemm('N','N',n,n,particles,-1._dp,yl,n,ket,particles,1._dp,Y,n)
+      status=0
+    end subroutine
+  end subroutine displaced_hops
 
   pure logical function metropolis_accept(logold,lognew,u) result(accept)
     real(dp), intent(in) :: logold,lognew,u

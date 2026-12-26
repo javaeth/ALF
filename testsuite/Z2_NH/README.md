@@ -30,11 +30,14 @@ To run several parameter sets in one job, for example a scan in h, configure ALF
 | L1, L2 | Both ≥2. Length-two directions retain parallel links, each with its own pair of fields. |
 | N_part | Required particle count per spin between zero and N. The first N_part sites are doubly occupied in both trial states, with each link spin in +X. This fixes every Gauss eigenvalue to +1. |
 | Nwrap | In `&VAR_QMC`, number of slices after which the propagated W is rebuilt from scratch, default 10. See [orbital stabilization](#orbital-stabilization). |
-| Dtau, Theta | Positive step and projection length per side. Theta/Dtau must be integral. The total evolution is 2 Theta, with one midpoint measurement per sweep. |
-| Projector, N_SUN, Ltau | Use T, 2, 0. Keep Sequential enabled and generic update schemes disabled. No additional Beta window. |
+| Dtau, Theta | Positive step and projection length per side. Theta/Dtau must be integral. The total evolution is 2 Theta + Beta, with one midpoint measurement per sweep. |
+| Beta | Measurement window between the two projections, default 0. Beta/Dtau must be an even integer. It is the longest time of the [time-displaced observables](#time-displaced-observables). Equal-time observables stay at the midpoint and are then projected by Theta + Beta/2. |
+| Projector, N_SUN | Use T, 2. Keep Sequential enabled and generic update schemes disabled. |
+| Ltau | In `&VAR_QMC`. 1 measures the time-displaced observables once per sweep and requires Beta > 0 and `FullExponential=.false.`. 0 switches them off. |
 | Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
 | Spin, Pair, DensityDensity | Equal-time spin, on-site pair and full density correlations at every real-space displacement. |
 | Flux, Gauss, RelativeZ | Oriented elementary fluxes, local Gauss insertion and the mean product of the two bond fields. |
+| GreenGtTau, GreenLtTau, PairTau | Time-displaced nearest-neighbor propagators, only for Ltau=1. |
 | Bond, BondBond, FluxFlux | Directional hopping means and full equal-time real-space correlations of ordered bonds and oriented loops. See [component order and normalization](../Z2/README.md#bond-and-plaquette-products). |
 
 See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for definitions, component order and exact finite-step checks. For text output, run `"$ALF_DIR/Analysis/ana.out" Spin_scal Pair_scal DensityDensity_scal Flux_scal Gauss_scal RelativeZ_scal Bond_scal BondBond_scal FluxFlux_scal` in the output directory.
@@ -53,6 +56,30 @@ Every bond b = (i,j), with j the neighbor of i along a1, a2 or a2−a1, carries 
 * The Gauss law, the trial state and the positive weight det² do not depend on the two values. Both must be positive, because a single flip cannot change a field that is constant in time.
 * Exchanging the two fields on every bond gives S H(h^>,h^<) S⁻¹ = H(h^<,h^>)†. An inversion of the lattice also exchanges them. Hence (h^>,h^<) and (h^<,h^>) have the same energy, `Kin` and `Trans`, up to the bond-order error of `Symm=.false.`. For h^> ≠ h^< inversion is broken, and quantities odd under the exchange, such as the difference of the two directed hops on a bond, can be nonzero.
 * `Trans` is the sum of both transverse terms. `Bond` sums both directed hops of a bond.
+
+## Time-displaced observables
+
+With `Ltau=1` and a window `Beta`, every sweep measures for each bond (i,j), with j the neighbor of i along a1, a2 or a2−a1, and τ = 0, Δτ, …, Beta
+
+| File | Forward, i → j | Backward, j → i |
+|---|---|---|
+| GreenGtTau_scal | ⟨c_j(τ) Z^>_ij(0) c†_i(0)⟩ | ⟨c_i(τ) Z^>_ij(0) c†_j(0)⟩ |
+| GreenLtTau_scal | ⟨c_j(τ) Z^<_ij(0) c†_i(0)⟩ | ⟨c_i(τ) Z^<_ij(0) c†_j(0)⟩ |
+| PairTau_scal | ⟨b_j(τ) b†_i(0)⟩ | ⟨b_i(τ) b†_j(0)⟩ |
+
+with b_i the on-site pair of both spins. Fermion propagators are per spin. All are averaged over the bonds of one direction. Forward and backward use the same field on the bond.
+
+* **Order of the components.** Blocks of Beta/Dtau + 1 times: a1 forward, a1 backward, a2 forward, and so on. The `_scal_info` file lists them. For Nτ = Beta/Dtau and direction d = 1, 2, 3 the component is 1 + τ/Δτ + (Nτ+1)(2(d−1) + u) with u = 0 forward, 1 backward.
+* **Time origin.** Time zero lies at Theta, in the middle of the transverse transfer between two slices, and the last time at Theta + Beta. Both are at least Theta away from the trial states. The window lengthens the history, so the sweep costs more by the factor 1 + Beta/(2 Theta).
+* **Estimator.** The bond field at time zero enters through its conditional mean, as in the equal-time observables. The propagator is the time-displaced Green function G(τ,0) of the fixed history, and the pair propagator is its square.
+* **Gauge charges.** Z_ij c†_i creates a state with Gauss eigenvalue −1 at site j until c_j(τ) removes it. The decay therefore gives the lowest energy with one more fermion and a static charge at j, relative to the ground state. The pair is gauge neutral.
+* **Check at τ = 0.** In the ground state −2 (GreenGtTau forward + GreenLtTau backward) equals `Bond`. `Pair` at the displacement +a equals PairTau backward, at −a forward. The two differ when h^> ≠ h^<.
+* **Symmetry.** Inversion exchanges the fields and the orientations. GreenGtTau forward at (h^>,h^<) equals GreenLtTau backward at (h^<,h^>), up to the error of the bond order.
+* **Heavy tails.** PairTau is quadratic in the Green function and has the same rare large values as `Pair`. The fermion propagators are linear in it.
+
+G(τ,0) = B(τ) ⋯ B(1) G(0) would collect growing occupied components from rounding. Every equal-time G(t) is a projector with G(t) G(t,0) = G(t,0), so the code multiplies by G(t), built from freshly orthogonalized orbitals, every `Nwrap` slices. This removes the components without an approximation. `info` reports the size of the correction as Precision tau.
+
+`test_displaced` enumerates all four-slice histories on a chain and on a loop with a flux, against `displaced_reference.py`, which evolves the many-body state without determinants. It also compares 70 slices with quadruple precision. `chains.py` repeats the comparison for complete Monte Carlo runs on the 2×2 square.
 
 ## Orbital stabilization
 
@@ -108,6 +135,7 @@ ctest --test-dir "$build" --output-on-failure
 python3 testsuite/Z2_NH/reference.py --all --driver "$build/Z2_NH/history_driver"
 python3 testsuite/Z2_NH/pair_reference.py --free-check
 python3 testsuite/Z2_NH/split_reference.py
+python3 testsuite/Z2_NH/displaced_reference.py
 python3 testsuite/Z2_NH/chains.py "$build/chains"
 ```
 

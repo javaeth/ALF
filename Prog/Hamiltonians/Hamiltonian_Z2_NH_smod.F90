@@ -6,10 +6,10 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   use Lattices_v3, only: Lattice, Unit_cell
   use Predefined_Lattices, only: Predefined_Latt
   use WaveFunction_mod, only: WF_alloc
-  use Z2_observables_mod, only: setup_z2_obs,record_z2_obs
+  use Z2_observables_mod, only: setup_z2_obs,record_z2_obs,record_displaced_obs
   use QMC_runtime_var
   use Z2_NH_model_mod, only: make_bonds, make_trial, measure_midpoint, checkpoint_metadata
-  use Z2_NH_sampling_mod, only: evaluate_history, sweep
+  use Z2_NH_sampling_mod, only: evaluate_history, sweep, displaced_hops
   use Z2_NH_split_mod, only: full_exponential, asymmetric_bonds, symmetric_bonds
   implicit none
   integer, parameter :: rk = kind(0.d0)
@@ -45,7 +45,8 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   real(kind=kind(0.d0)) :: Ham_h_gt = 1.d0   ! h^>, transverse field of Z^> in Z^> c_i^dagger c_j, j = i + direction
   real(kind=kind(0.d0)) :: Ham_h_lt = 1.d0   ! h^<, transverse field of Z^< in Z^< c_j^dagger c_i
   real(kind=kind(0.d0)) :: Dtau = 0.1d0
-  real(kind=kind(0.d0)) :: Theta = 1.d0
+  real(kind=kind(0.d0)) :: Theta = 1.d0   ! Projection on each side of the measurement window
+  real(kind=kind(0.d0)) :: Beta = 0.d0    ! Measurement window, longest imaginary time for Ltau=1
   !#PARAMETERS END#
 
   integer :: probe_site
@@ -94,7 +95,7 @@ contains
 #endif
     integer, allocatable :: list(:,:), invlist(:,:)
     integer :: rank_id, status, unit_info
-    real(rk) :: steps
+    real(rk) :: steps,window
     call read_parameters()
 #if defined(TEMPERING) && !defined(PARALLEL_PARAMS)
     call require(.false.,'Parallel tempering is unsupported')
@@ -106,19 +107,27 @@ contains
     call require(real(L1,rk)*real(L2,rk)*6 <= real(huge(Ndim),rk),'Lattice exceeds index range')
     call require(N_part>=0 .and. N_part<=L1*L2,'Specify N_part between 0 and L1*L2 per spin')
     call require(N_SUN==2 .and. Projector,'Require N_SUN=2, Projector=T')
-    call require(all(ieee_is_finite([Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Theta])),'Nonfinite g, h, Dtau or Theta')
+    call require(all(ieee_is_finite([Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Theta,Beta])),'Nonfinite g, h, Dtau, Theta or Beta')
     call require(min(Ham_h_gt,Ham_h_lt)>0 .and. Dtau>0 .and. Theta>0, &
                  'Require Ham_h_gt, Ham_h_lt > 0 for sequential updates and positive Dtau, Theta')
     steps=Theta/Dtau
-    call require(steps>=0.5_rk .and. 2*steps<real(huge(Ltrot),rk),'Theta/Dtau out of range')
+    window=Beta/(2*Dtau)
+    call require(steps>=0.5_rk .and. window>=0 .and. 2*(steps+window)<real(huge(Ltrot),rk), &
+                 'Theta/Dtau or Beta/Dtau out of range')
     Thtrot=nint(steps)
     call require(abs(real(Thtrot,rk)-steps)<=64*epsilon(steps)*max(1._rk,steps),'Theta/Dtau must be integral')
-    Ltrot=2*Thtrot
+    ! The equal-time cut lies in the middle of the window, on a slice boundary.
+    call require(abs(anint(window)-window)<=64*epsilon(window)*max(1._rk,window),'Beta/Dtau must be an even integer')
+    Ltrot=2*(Thtrot+nint(window))
     ! Slices between rebuilds of the wrapped W, as in ALF. The value 0 means
     ! that Nwrap is not set.
     if (get_Nwrap()==0) call set_Nwrap(10)
     call require(get_Nwrap()>0,'Require positive Nwrap')
-    call require(get_Ltau()==0,'Require Ltau=0')
+    call require(get_Ltau()==0 .or. get_Ltau()==1,'Require Ltau=0 or 1')
+    if (get_Ltau()==1) then
+      call require(Ltrot>2*Thtrot,'Time-displaced measurements (Ltau=1) require Beta > 0')
+      call require(.not.FullExponential,'Time-displaced measurements (Ltau=1) require FullExponential=F')
+    endif
     call require(get_NSweep()>0 .and. get_NBin()>0,'Require positive NSweep and NBin')
     call require(get_LOBS_ST()==0 .and. get_LOBS_EN()==0,'Use default LOBS_ST=LOBS_EN=0 for midpoint')
     call require(get_sequential() .and. .not.get_Propose_S0(),'Require Sequential=T and Propose_S0=F')
@@ -161,8 +170,9 @@ contains
         write(unit_info,*) 'Symm. decomp of the hopping bonds',Symm
         write(unit_info,*) 'Nwrap, slices between rebuilds',get_Nwrap()
       endif
-      write(unit_info,*) 'g, h>, h<, Dtau, Theta',Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Theta
-      write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Thtrot,get_NSweep(),get_NBin()
+      write(unit_info,*) 'g, h>, h<, Dtau, Theta, Beta',Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Theta,Beta
+      write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Ltrot/2,get_NSweep(),get_NBin()
+      if (get_Ltau()==1) write(unit_info,*) 'Time-displaced window, slices',Thtrot,Ltrot-Thtrot
       write(unit_info,*) 'Gauss +1, gauge |+x>, paired first N_part sites',N_part
       close(unit_info)
     endif
@@ -220,8 +230,11 @@ contains
 
   subroutine Alloc_obs(Ltau)
     integer, intent(in) :: Ltau
-    call require(Ltau==0,'No time-displaced measurements')
-    call setup_z2_obs(Obs_scal,latt,L1,L2,cell%N_coord,bonds,.true.,displacement)
+    if (Ltau==1) then
+      call setup_z2_obs(Obs_scal,latt,L1,L2,cell%N_coord,bonds,.true.,displacement,Ltrot-2*Thtrot)
+    else
+      call setup_z2_obs(Obs_scal,latt,L1,L2,cell%N_coord,bonds,.true.,displacement)
+    endif
     probe_site=0
   end subroutine
 
@@ -231,9 +244,10 @@ contains
     real(rk), intent(in) :: Mc_step_weight
     integer :: status
     real(rk) :: gauss,inserted
-    real(rk), allocatable :: work(:,:)
+    real(rk), allocatable :: work(:,:),hops(:,:,:)
+    integer, parameter :: equal_time=13   ! observables before the time-displaced ones
     real(rk) :: values(4)
-    call require(Ntau==Thtrot,'Expected a midpoint measurement')
+    call require(Ntau==Ltrot/2,'Expected a midpoint measurement')
     call measure_midpoint(z,bonds,Ham_g,[Ham_h_gt,Ham_h_lt],Dtau,real(GR(:,:,1),rk),values(1:3),values(4))
     ! Cycle through sites without drawing any Monte Carlo random numbers.
     probe_site=mod(probe_site,Ndim)+1
@@ -242,8 +256,15 @@ contains
                           splitting=splitting,interval=get_Nwrap())
     call require(status==0,'Gauss insertion failed')
     gauss=exp(inserted-log_weight)
-    call record_z2_obs(Obs_scal,latt,cell%N_coord,bonds,displacement,z(:,Ntau:Ntau+1),[Ham_h_gt,Ham_h_lt]*Dtau, &
+    call record_z2_obs(Obs_scal(:equal_time),latt,cell%N_coord,bonds,displacement,z(:,Ntau:Ntau+1),[Ham_h_gt,Ham_h_lt]*Dtau, &
                        real(GR(:,:,1),rk),values,gauss,Phase,Mc_step_weight,status)
     call require(status==0,'Nonfinite midpoint measurement')
+    if (size(Obs_scal)==equal_time) return
+    allocate(hops(2,size(bonds,2),0:Ltrot-2*Thtrot))
+    call displaced_hops(z,bonds,Ham_g,Dtau,trial,Thtrot,Ltrot-2*Thtrot,splitting,get_Nwrap(),hops,status)
+    call require(status==0,'Time-displaced Green function failed')
+    call record_displaced_obs(Obs_scal(equal_time+1:),cell%N_coord,z(:,Thtrot:Thtrot+1),[Ham_h_gt,Ham_h_lt]*Dtau, &
+                              hops,Phase,Mc_step_weight,status)
+    call require(status==0,'Nonfinite time-displaced measurement')
   end subroutine
 end submodule ham_Z2_NH_smod

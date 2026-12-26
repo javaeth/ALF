@@ -1,5 +1,6 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
-! Real-space equal-time measurements shared by both Z2 projectors.
+! Real-space equal-time measurements shared by both Z2 projectors, and the
+! time-displaced nearest-neighbor propagators of Z2_NH.
 module Z2_observables_mod
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use Observables, only: Obser_Vec, Obser_Vec_make
@@ -8,22 +9,27 @@ module Z2_observables_mod
   private
   integer, parameter :: dp=kind(0.d0)
   public :: setup_z2_obs, record_z2_obs, z2_correlations, z2_flux, z2_bond_products
+  public :: record_displaced_obs, z2_displaced
 contains
-  subroutine setup_z2_obs(obs,lat,l1,l2,ndir,bonds,directed,dr)
+  subroutine setup_z2_obs(obs,lat,l1,l2,ndir,bonds,directed,dr,steps)
     type(Obser_Vec), allocatable, intent(out) :: obs(:)
     type(Lattice), intent(in) :: lat
     integer, intent(in) :: l1,l2,ndir,bonds(:,:)
     logical, intent(in) :: directed
     integer, allocatable, intent(out) :: dr(:,:)
+    integer, optional, intent(in) :: steps   ! adds GreenGtTau, GreenLtTau and PairTau for 0..steps slices
     character(64), parameter :: names(13)=[character(64)::'Ener','Kin','Trans','Density', &
                                          'Spin','Pair','Flux','Gauss','DensityDensity','RelativeZ', &
                                          'Bond','BondBond','FluxFlux']
     character(64), allocatable :: label(:)
     character(64) :: loops(4)
     character(64), parameter :: directions(3)=[character(64)::'a1','a2','a2-a1']
-    integer :: i,j,x,y,a,b,n
+    character(64), parameter :: displaced(3)=[character(64)::'GreenGtTau','GreenLtTau','PairTau']
+    character(64) :: channels(2*ndir)
+    integer :: i,j,x,y,a,b,n,equal
     n=lat%N
-    allocate(obs(merge(13,12,directed)),dr(n,n),label(n))
+    equal=merge(13,12,directed)
+    allocate(obs(equal+merge(3,0,present(steps))),dr(n,n),label(n))
     do i=1,4
       call Obser_Vec_make(obs(i),1,names(i))
     enddo
@@ -46,10 +52,19 @@ contains
     call Obser_Vec_make(obs(8),1,names(8))
     call Obser_Vec_make(obs(9),n,names(9),description=label)
     if (directed) call Obser_Vec_make(obs(10),1,names(10))
-    i=size(obs)-2
+    i=equal-2
     call Obser_Vec_make(obs(i),ndir,names(11),description=directions(:ndir))
     call setup_products(obs(i+1),names(12),directions(:ndir),n)
     call setup_products(obs(i+2),names(13),loops(:2*(ndir-1)),n)
+    if (.not.present(steps)) return
+    ! Blocks of steps+1 times: forward i -> j = i + direction, then backward.
+    do a=1,2*ndir
+      write(channels(a),'(I0,A,I0,4A,I0)') (a-1)*(steps+1)+1,'..',a*(steps+1),' ',trim(directions((a+1)/2)), &
+          trim(merge(' forward ',' backward',mod(a,2)==1)),', tau/Dtau=0..',steps
+    enddo
+    do i=1,3
+      call Obser_Vec_make(obs(equal+i),2*ndir*(steps+1),displaced(i),description=channels)
+    enddo
   end subroutine
 
   subroutine setup_products(obs,name,channels,n)
@@ -211,6 +226,64 @@ contains
     end subroutine
   end subroutine
 
+  ! Mean of each distinct Z between the two half transverse transfers of a link,
+  ! at fixed signs before and after it. x is h*Dtau of each field on a bond.
+  pure function inserted_fields(links,x) result(z)
+    integer, intent(in) :: links(:,:)
+    real(dp), intent(in) :: x(:)
+    real(dp) :: z(size(links,1)),ex(size(x))
+    integer :: i,k
+    ex=exp(-x)
+    do i=1,size(z)
+      k=1+mod(i-1,size(x))
+      z(i)=(real(links(i,1),dp)+real(links(i,2),dp))*ex(k)/(1._dp+ex(k)*ex(k))
+    enddo
+  end function
+
+  ! Per spin and bond, j = i + direction. values(:,s) for s = >, < holds
+  !   forward  <c_j(tau) Z^s_ij(0) c_i^dagger(0)>,
+  !   backward <c_i(tau) Z^s_ij(0) c_j^dagger(0)>.
+  ! values(:,3) holds <b_j(tau) b_i^dagger(0)> and <b_i(tau) b_j^dagger(0)> for
+  ! the on-site pair b, the square of the undressed propagator of one spin.
+  pure subroutine z2_displaced(ndir,z,hops,values)
+    integer, intent(in) :: ndir
+    real(dp), intent(in) :: z(:),hops(:,:,0:)
+    real(dp), intent(out) :: values(:,:)
+    integer :: b,u,tau,k,nt
+    nt=size(hops,3)
+    values=0._dp
+    do tau=0,nt-1
+      do b=1,size(hops,2)
+        do u=1,2
+          k=1+tau+nt*(2*mod(b-1,ndir)+u-1)
+          values(k,1)=values(k,1)+z(2*b-1)*hops(u,b,tau)
+          values(k,2)=values(k,2)+z(2*b)*hops(u,b,tau)
+          values(k,3)=values(k,3)+hops(u,b,tau)**2
+        enddo
+      enddo
+    enddo
+    values=values*ndir/size(hops,2)
+  end subroutine
+
+  subroutine record_displaced_obs(obs,ndir,links,x,hops,phase,weight,status)
+    type(Obser_Vec), intent(inout) :: obs(3)
+    integer, intent(in) :: ndir,links(:,:)   ! signs before and after time zero
+    real(dp), intent(in) :: x(2),hops(:,:,0:),weight
+    complex(dp), intent(in) :: phase
+    integer, intent(out) :: status
+    real(dp) :: values(2*ndir*size(hops,3),3)
+    integer :: i
+    call z2_displaced(ndir,inserted_fields(links,x),hops,values)
+    status=1
+    if (.not.all(ieee_is_finite(values))) return
+    do i=1,3
+      obs(i)%N=obs(i)%N+1
+      obs(i)%Ave_sign=obs(i)%Ave_sign+real(phase,dp)*weight
+      obs(i)%Obs_vec=obs(i)%Obs_vec+phase*values(:,i)*weight
+    enddo
+    status=0
+  end subroutine
+
   subroutine record_z2_obs(obs,lat,ndir,bonds,dr,links,x,G,energies,gauss,phase,weight,status)
     type(Obser_Vec), intent(inout) :: obs(:)
     type(Lattice), intent(in) :: lat
@@ -220,17 +293,12 @@ contains
     complex(dp), intent(in) :: phase
     integer, intent(out) :: status
     real(dp) :: spin(lat%N),pair(lat%N),nn(lat%N),flux(2*(ndir-1)),relative
-    real(dp) :: z(size(links,1)),ex(size(x)),means(ndir),bb(lat%N*ndir**2),ff(lat%N*(2*(ndir-1))**2)
-    integer :: i,k,last
+    real(dp) :: z(size(links,1)),means(ndir),bb(lat%N*ndir**2),ff(lat%N*(2*(ndir-1))**2)
+    integer :: i,last
     logical :: directed
     last=size(obs)
     directed=size(links,1)==2*size(bonds,2)
-    ! Insert each distinct Z between the two half transverse transfers.
-    ex=exp(-x)
-    do i=1,size(z)
-      k=1+mod(i-1,size(x))
-      z(i)=(real(links(i,1),dp)+real(links(i,2),dp))*ex(k)/(1._dp+ex(k)*ex(k))
-    enddo
+    z=inserted_fields(links,x)
     call z2_correlations(G,dr,spin,pair,nn)
     call z2_flux(lat,ndir,directed,z,flux,relative,bonds,dr,ff)
     call z2_bond_products(bonds,ndir,dr,directed,z,G,means,bb)
