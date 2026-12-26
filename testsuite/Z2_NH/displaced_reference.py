@@ -7,9 +7,10 @@ enter. For each bond (i,j) and tau = 0..2 slices the script evaluates
 
     GreenGtTau, GreenLtTau  <c_j(tau) Z^s_ij(0) c_i^dagger(0)>  (forward), i <-> j (backward)
     PairTau                 <b_j(tau) b_i^dagger(0)>,  b = c_up c_down
+    SpinLocTau              <S^z_i(tau) S^z_i(0)>, averaged over the sites
 
 with a physical insertion between the two halves of a transverse transfer, and
-averages over the bonds of a direction. These numbers are the anchors in
+averages the first three over the bonds of a direction. These numbers are the anchors in
 test_displaced.F90 (chain, loop) and chains.py (square).
 Usage: displaced_reference.py [chain loop square]
 """
@@ -46,7 +47,7 @@ def exponential(a):
 
 
 def reference(cluster, h, symmetric):
-    """Array (observable, direction, forward/backward, tau)."""
+    """Propagators (observable, direction, forward/backward, tau) and the local spin correlation (tau)."""
     sites, ndir, bonds = CLUSTERS[cluster]
     nb, nf = len(bonds), 2*len(bonds)
     states = 2**nf
@@ -96,6 +97,15 @@ def reference(cluster, h, symmetric):
     norm = np.sum(bras[0]*ket)
     c = up[1]
     out = np.zeros((3, ndir, 2, STEPS+1))
+    spin = np.zeros(STEPS+1)
+    for i in range(sites):
+        n = np.arange(sites) == i                         # one particle per spin, basis = its site
+        sz = (n[:, None]*1.-n[None, :])/2
+        for tau in range(STEPS+1):
+            bra = bras[tau]*sz
+            for _ in range(tau):
+                bra = evolve(bra, (1, 1), True)
+            spin[tau] += np.sum(bra*sz*ket)/norm/sites
     for tau in range(STEPS+1):
         for j in range(sites):
             single = c[j]@bras[tau]                       # c_j,up to the left
@@ -111,19 +121,20 @@ def reference(cluster, h, symmetric):
                     for s in range(2):
                         out[s, b % ndir, direction, tau] += added@signs[:, 2*b+s]
                     out[2, b % ndir, direction, tau] += np.sum(double*(c[first]@ket@c[first].T))
-    return out/norm*ndir/nb
+    return out/norm*ndir/nb, spin
 
 
 if __name__ == '__main__':
     np.set_printoptions(precision=14, linewidth=200)
     for cluster in sys.argv[1:] or CLUSTERS:
         for h, symmetric in [((.4, .9), True), ((.4, .9), False)] if cluster != 'square' else [((.4, .9), True)]:
-            values = reference(cluster, h, symmetric)
+            values, spin = reference(cluster, h, symmetric)
             print(cluster, h, 'symmetric' if symmetric else 'asymmetric')
             for name, block in zip(['GreenGtTau', 'GreenLtTau', 'PairTau'], values):
                 print(' ', name, ', '.join(f'{v:.13g}' for v in block.reshape(-1)), flush=True)
+            print('  SpinLocTau', ', '.join(f'{v:.13g}' for v in spin), flush=True)
             # An inversion exchanges both the fields and the two orientations. On the
             # square only the order of the bonds in the slice breaks it, at O(dt**2).
             if cluster == 'square':
-                swapped = reference(cluster, h[::-1], symmetric)
-                print('  inversion mismatch', abs(values[:2]-swapped[1::-1, :, ::-1]).max())
+                swapped, swapped_spin = reference(cluster, h[::-1], symmetric)
+                print('  inversion mismatch', abs(values[:2]-swapped[1::-1, :, ::-1]).max(), abs(spin-swapped_spin).max())

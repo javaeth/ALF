@@ -23,7 +23,7 @@ CASES = {
     'loops': ('Square', 1, 1.5, (.2, .6), 1., 1., SYMM),
     'unequal_asym': ('Square', 1, .8, (.4, .9), .25, .25, ASYM),
 }
-DISPLACED = ['GreenGtTau', 'GreenLtTau', 'PairTau']
+DISPLACED = ['GreenGtTau', 'GreenLtTau', 'PairTau', 'SpinLocTau']
 SPLIT = ['Kin', 'X', 'W', 'RelativeZ']   # observables of each field
 CHAINS, WARM, BINS, SWEEPS, BLOCK = 4, 20, 240, 20, 10
 
@@ -124,8 +124,8 @@ if __name__ == '__main__':
         energies, vectors = (np.array(part) for part in zip(*results[j*CHAINS:(j+1)*CHAINS]))
         if case == 'displaced':
             # Direction a1, then a2. Forward, then backward. tau = 0, 1, 2 slices.
-            exact = reference('square', (.4, .9), True).reshape(3, -1)
-            report_vector(case, vectors, dict(zip(DISPLACED, exact)))
+            propagators, spin = reference('square', (.4, .9), True)
+            report_vector(case, vectors, dict(zip(DISPLACED, [*propagators.reshape(3, -1), spin])))
             continue
         if CASES[case][0] == 'Square':
             _, _, g, h, dt, _, form = CASES[case]

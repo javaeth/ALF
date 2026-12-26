@@ -208,9 +208,11 @@ contains
     write(record,'(A,1X,A,5(1X,I0))') 'Z2_NH_v1',trim(str_to_upper(Lattice_type)),L1,L2,N_part,dense_field_count(),Ltrot
     ! Configuration dimensions alone do not identify an ensemble. Protect
     ! existing bins independently, while still allowing a configuration as
-    ! a warm start in an empty directory. Include the displaced time grid.
+    ! a warm start in an empty directory. Include the displaced time grid and
+    ! the number of time-displaced observables, 0 for Ltau=0.
     path=trim(run_directory())//'Z2_NH_run.meta'
-    write(signature,'(A,4(1X,ES26.17E3),3(1X,I0))') trim(record),Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Thtrot,splitting,get_Ltau()
+    write(signature,'(A,4(1X,ES26.17E3),3(1X,I0))') trim(record),Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Thtrot,splitting, &
+         get_Ltau()*size(nh_tau)
     ! A missing energy file must not turn a partial run into a fresh start.
     do i=1,size(names)
       inquire(file=trim(run_directory())//trim(names(i))//'_scal',exist=present_text(i))
@@ -279,7 +281,7 @@ contains
     else
       call setup_z2_obs(Obs_scal,latt,L1,L2,cell%N_coord,bonds,.true.,displacement)
     endif
-    equal_time=size(Obs_scal)-merge(3,0,Ltau==1)
+    equal_time=size(Obs_scal)-merge(size(nh_tau),0,Ltau==1)
     probe_site=0
   end subroutine
 
@@ -289,7 +291,7 @@ contains
     real(rk), intent(in) :: Mc_step_weight
     integer :: status
     real(rk) :: gauss,inserted
-    real(rk), allocatable :: work(:,:),hops(:,:,:)
+    real(rk), allocatable :: work(:,:),hops(:,:,:),spin(:)
     real(rk) :: energies(3),density,x_mean(2),kinetic(2)
     call require(Ntau==Ltrot/2,'Expected a midpoint measurement')
     call measure_midpoint(z,bonds,Ham_g,[Ham_h_gt,Ham_h_lt],Dtau,real(GR(:,:,1),rk),energies,density, &
@@ -305,11 +307,11 @@ contains
                        real(GR(:,:,1),rk),energies(1),kinetic,x_mean,density,gauss,Phase,Mc_step_weight,status)
     call require(status==0,'Nonfinite midpoint measurement')
     if (size(Obs_scal)==equal_time) return
-    allocate(hops(2,size(bonds,2),0:Ltrot-2*Thtrot))
-    call displaced_hops(z,bonds,Ham_g,Dtau,trial,Thtrot,Ltrot-2*Thtrot,splitting,get_Nwrap(),hops,status)
+    allocate(hops(2,size(bonds,2),0:Ltrot-2*Thtrot),spin(0:Ltrot-2*Thtrot))
+    call displaced_hops(z,bonds,Ham_g,Dtau,trial,Thtrot,Ltrot-2*Thtrot,splitting,get_Nwrap(),hops,spin,status)
     call require(status==0,'Time-displaced Green function failed')
     call record_displaced_obs(Obs_scal(equal_time+1:),cell%N_coord,z(:,Thtrot:Thtrot+1),[Ham_h_gt,Ham_h_lt]*Dtau, &
-                              hops,Phase,Mc_step_weight,status)
+                              hops,spin,Phase,Mc_step_weight,status)
     call require(status==0,'Nonfinite time-displaced measurement')
   end subroutine
 end submodule ham_Z2_NH_smod

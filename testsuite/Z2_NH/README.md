@@ -40,6 +40,7 @@ To run several parameter sets in one job, for example a scan in h, configure ALF
 | Spin, Pair, DensityDensity | Equal-time spin, on-site pair and full density correlations at every real-space displacement. |
 | W, Gauss, RelativeZ | Elementary loops of Z^> and of Z^<, local Gauss insertion and the mean product of the two bond fields. |
 | GreenGtTau, GreenLtTau, PairTau | Time-displaced nearest-neighbor propagators, only for Ltau=1. |
+| SpinLocTau | Time-displaced local spin correlation, only for Ltau=1. |
 | WW | Triangular lattice only. Full equal-time real-space correlations of the loops in W. See [component order and normalization](../Z2/README.md#bond-and-plaquette-products). |
 
 See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for definitions, component order and exact finite-step checks. For text output, run `"$ALF_DIR/Analysis/ana.out" Spin_scal Pair_scal DensityDensity_scal W_scal Gauss_scal RelativeZ_scal` in the output directory, plus `WW_scal` on the triangular lattice.
@@ -84,17 +85,22 @@ With `Ltau=1` and a window `Beta`, every sweep measures for each bond (i,j), wit
 | GreenLtTau_scal | ⟨c_j(τ) Z^<_ij(0) c†_i(0)⟩ | ⟨c_i(τ) Z^<_ij(0) c†_j(0)⟩ |
 | PairTau_scal | ⟨b_j(τ) b†_i(0)⟩ | ⟨b_i(τ) b†_j(0)⟩ |
 
-with b_i the on-site pair of both spins. Fermion propagators are per spin. All are averaged over the bonds of one direction. Forward and backward use the same field on the bond.
+with b_i the on-site pair of both spins. Fermion propagators are per spin. These three are averaged over the bonds of one direction. Forward and backward use the same field on the bond.
 
-* **Order of the components.** Blocks of Beta/Dtau + 1 times: a1 forward, a1 backward, a2 forward, and so on. The `_scal_info` file lists them. For Nτ = Beta/Dtau and direction d = 1, 2, 3 the component is 1 + τ/Δτ + (Nτ+1)(2(d−1) + u) with u = 0 forward, 1 backward.
+The same sweep also measures the local spin correlation
+
+    SpinLocTau_scal:  S_loc(τ) = (1/N) Σ_i ⟨S^z_i(τ) S^z_i(0)⟩,   S^z_i = (n_i↑ − n_i↓)/2
+
+
+* **Order of the components.** `SpinLocTau_scal` has the Beta/Dtau + 1 times τ = 0, Δτ, …, Beta. The other files have blocks of Beta/Dtau + 1 times: a1 forward, a1 backward, a2 forward, and so on. The `_scal_info` file lists them. For Nτ = Beta/Dtau and direction d = 1, 2, 3 the component is 1 + τ/Δτ + (Nτ+1)(2(d−1) + u) with u = 0 forward, 1 backward.
 * **Time origin.** Time zero lies at Theta, in the middle of the transverse transfer between two slices, and the last time at Theta + Beta. Both are at least Theta away from the trial states. The window lengthens the history, so the sweep costs more by the factor 1 + Beta/(2 Theta).
-* **Estimator.** The bond field at time zero enters through its conditional mean, as in the equal-time observables. The propagator is the time-displaced Green function G(τ,0) of the fixed history, and the pair propagator is its square.
-* **Gauge charges.** Z_ij c†_i creates a state with Gauss eigenvalue −1 at site j until c_j(τ) removes it. The decay therefore gives the lowest energy with one more fermion and a static charge at j, relative to the ground state. The pair is gauge neutral.
-* **Check at τ = 0.** In the ground state −2 (GreenGtTau forward + GreenLtTau backward) equals the mean hop of one direction, (1/N) Σ_i Σ_σ ⟨Z^> c†_iσ c_jσ + Z^< c†_jσ c_iσ⟩. `Pair` at the displacement +a equals PairTau backward, at −a forward. The two differ when h^> ≠ h^<.
-* **Symmetry.** Inversion exchanges the fields and the orientations. GreenGtTau forward at (h^>,h^<) equals GreenLtTau backward at (h^<,h^>), up to the error of the bond order.
-* **Heavy tails.** PairTau is quadratic in the Green function and has the same rare large values as `Pair`. The fermion propagators are linear in it.
+* **Estimator.** The bond field at time zero enters through its conditional mean, as in the equal-time observables. The propagator is the time-displaced Green function G(τ,0) of the fixed history, and the pair propagator is its square. Both spins see the same history, so ⟨S^z⟩ vanishes in each one and Wick's theorem gives S_loc(τ) = (1/2N) Σ_i ⟨c_i(τ) c†_i(0)⟩ ⟨c†_i(τ) c_i(0)⟩, with one spin in each factor. No disconnected part has to be subtracted.
+* **Gauge charges.** Z_ij c†_i creates a state with Gauss eigenvalue −1 at site j until c_j(τ) removes it. The decay therefore gives the lowest energy with one more fermion and a static charge at j, relative to the ground state. The pair and the spin are gauge neutral. For long τ, S_loc decays with the lowest triplet excitation that S^z_i creates, of any momentum.
+* **Check at τ = 0.** In the ground state −2 (GreenGtTau forward + GreenLtTau backward) equals the mean hop of one direction, (1/N) Σ_i Σ_σ ⟨Z^> c†_iσ c_jσ + Z^< c†_jσ c_iσ⟩. `Pair` at the displacement +a equals PairTau backward, at −a forward. The two differ when h^> ≠ h^<. SpinLocTau equals `Spin` at zero displacement.
+* **Symmetry.** Inversion exchanges the fields and the orientations. GreenGtTau forward at (h^>,h^<) equals GreenLtTau backward at (h^<,h^>), up to the error of the bond order. SpinLocTau is the same for both.
+* **Heavy tails.** PairTau and SpinLocTau are quadratic in the Green function and have the same rare large values as `Pair` and `Spin`. The fermion propagators are linear in it.
 
-G(τ,0) = B(τ) ⋯ B(1) G(0) would collect growing occupied components from rounding. Every equal-time G(t) is a projector with G(t) G(t,0) = G(t,0), so the code multiplies by G(t), built from freshly orthogonalized orbitals, every `Nwrap` slices. This removes the components without an approximation. `info` reports the size of the correction as Precision tau.
+G(τ,0) = B(τ) ⋯ B(1) G(0) would collect growing occupied components from rounding. Every equal-time G(t) is a projector with G(t) G(t,0) = G(t,0), so the code multiplies by G(t), built from freshly orthogonalized orbitals, every `Nwrap` slices. This removes the components without an approximation. The second factor of S_loc, (1 − G(0)) B(1)⁻¹ ⋯ B(τ)⁻¹, collects growing empty components instead and is multiplied by 1 − G(t). `info` reports the size of both corrections as Precision tau.
 
 `test_displaced` enumerates all four-slice histories on a chain and on a loop with a flux, against `displaced_reference.py`, which evolves the many-body state without determinants. It also compares 70 slices with quadruple precision. `chains.py` repeats the comparison for complete Monte Carlo runs on the 2×2 square.
 

@@ -63,7 +63,7 @@ The only time discretization is between the kinetic and transverse terms. The fu
 
 > **Amendment, 26 December 2026.** Each field now has its own transverse field, `Ham_h_gt` for the odd fields > and `Ham_h_lt` for the even fields <. Read h in this plan as the value belonging to the field a, so x and w depend on a. For unequal values $S H(h^>,h^<) S^{-1}=H(h^<,h^>)^\dagger$ replaces $SHS^{-1}=H^\dagger$. See [separate transverse fields](testsuite/Z2_NH/README.md#separate-transverse-fields).
 
-> **Second amendment, 26 December 2026.** `Ltau=1` with a window `Beta` measures time-displaced nearest-neighbor propagators. The history then has (2Θ + Beta)/Δτ slices and m remains its middle. Requirements of `Ltau=0` in this plan no longer apply to `Z2_NH`. See [time-displaced observables](testsuite/Z2_NH/README.md#time-displaced-observables).
+> **Second amendment, 26 December 2026.** `Ltau=1` with a window `Beta` measures time-displaced nearest-neighbor propagators and the local spin correlation. The history then has (2Θ + Beta)/Δτ slices and m remains its middle. Requirements of `Ltau=0` in this plan no longer apply to `Z2_NH`. See [time-displaced observables](testsuite/Z2_NH/README.md#time-displaced-observables).
 
 > **Third amendment, 26 December 2026.** `X_scal` with ⟨X^>⟩ and ⟨X^<⟩ per bond replaces the observable `Trans`, and loops of a single field replace the oriented fluxes. Where this plan checks Ener = Kin + Trans, use Ener = Kin − N_b(h^>⟨X^>⟩ + h^<⟨X^<⟩), where Kin is the sum of the two components of `Kin_scal`. See [observables of each field](testsuite/Z2_NH/README.md#observables-of-each-field).
 

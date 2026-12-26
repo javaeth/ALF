@@ -159,7 +159,8 @@ contains
     end subroutine
   end subroutine evaluate_history
 
-  ! Time-displaced Green function between the two sites of every bond (i,j).
+  ! Time-displaced Green function between the two sites of every bond (i,j), and
+  ! the local spin correlation.
   ! Time zero lies between the slices first and first+1, in the middle of their
   ! transverse transfer. For tau = 0..steps slices
   !   hops(1,b,tau) = <c_j(tau) c_i^dagger(0)>,  hops(2,b,tau) = <c_i(tau) c_j^dagger(0)>.
@@ -168,23 +169,31 @@ contains
   ! G(tau,0) = G(t) G(tau,0) holds exactly at the later time t. Applying it after
   ! each interval slices removes these components. The change is the rounding
   ! error and is reported as Precision tau. Bond products only.
-  subroutine displaced_hops(z,bonds,coupling,dt,P,first,steps,splitting,interval,hops,status)
+  !   spin(tau) = 1/N sum_i <S^z_i(tau) S^z_i(0)>
+  !             = 1/(2N) sum_i <c_i(tau) c_i^dagger(0)> <c_i^dagger(tau) c_i(0)>
+  ! by Wick's theorem, with the same G for both spins. The second factor is the
+  ! diagonal of (1-G(0)) B(tau,0)^-1 = R(0) [L(0)^T R(0)]^-1 L(0)^T B(tau,0)^-1.
+  ! Only the rows after R(0) are propagated. They satisfy back (1-G(t)) = back,
+  ! which removes the growing empty components in the same way.
+  subroutine displaced_hops(z,bonds,coupling,dt,P,first,steps,splitting,interval,hops,spin,status)
     integer, intent(in) :: z(:,:),bonds(:,:),first,steps,splitting,interval
     real(dp), intent(in) :: coupling,dt,P(:,:)
-    real(dp), intent(out) :: hops(:,:,0:)
+    real(dp), intent(out) :: hops(:,:,0:),spin(0:)
     integer, intent(out) :: status
     ! Orbitals are stored as rows and Y = G(tau,0)^T, as in the split module.
     real(dp), allocatable :: bra(:,:,:),row(:,:),ket(:,:),Y(:,:),drifted(:,:),factor(:,:)
+    real(dp), allocatable :: start(:,:),back(:,:),old_back(:,:)   ! R(0)^T, the rows above
     real(dp) :: theta,scale
     integer :: n,particles,nt,t,tau,b,last
     n=size(P,1); particles=size(P,2); nt=size(z,2)
-    hops=0._dp; scale=0._dp; status=2
+    hops=0._dp; spin=0._dp; scale=0._dp; status=2
     if (splitting==full_exponential .or. interval<1 .or. steps<0) return
     if (first<1 .or. first+steps>=nt) return
     if (size(hops,1)/=2 .or. size(hops,2)/=size(bonds,2) .or. ubound(hops,3)/=steps) return
+    if (ubound(spin,1)/=steps) return
     theta=dt*coupling/splitting
     last=steps/interval
-    allocate(bra(particles,n,0:last),factor(3,size(bonds,2)),Y(n,n))
+    allocate(bra(particles,n,0:last),factor(3,size(bonds,2)),Y(n,n),back(particles,n))
     ! L at the times 0, interval, .. last*interval of the window.
     row=transpose(P)
     do t=nt,first,-1
@@ -210,31 +219,43 @@ contains
     do b=1,n
       Y(b,b)=1._dp
     enddo
+    start=ket
     do tau=0,steps
       if (tau>0) then
         call split_factors(z(:,first+tau),theta,factor)
         call times_slice(ket,bonds,factor,splitting,'T')
         call times_slice(Y,bonds,factor,splitting,'T')
+        call times_slice(back,bonds,factor,splitting,'I')
       endif
       if (mod(tau,interval)==0) then
         if (tau>0) then
           call orthonormalize(ket,scale,status)
           if (status/=0) return
-          drifted=Y
+          drifted=Y; old_back=back
         endif
         call remove_occupied(bra(:,:,tau/interval))
         if (status/=0) return
-        if (tau>0) call Control_Precision_tau(cmplx(Y,0._dp,dp),cmplx(drifted,0._dp,dp),n)
+        if (tau>0) then
+          call Control_Precision_tau(cmplx(Y,0._dp,dp),cmplx(drifted,0._dp,dp),n)
+          ! The control routine takes square matrices only, so fill up with zeros.
+          call Control_Precision_tau(reshape(cmplx(back,0._dp,dp),[n,n],[(0._dp,0._dp)]), &
+                                     reshape(cmplx(old_back,0._dp,dp),[n,n],[(0._dp,0._dp)]),n)
+        endif
       endif
       do b=1,size(bonds,2)
         hops(1,b,tau)=Y(bonds(1,b),bonds(2,b))
         hops(2,b,tau)=Y(bonds(2,b),bonds(1,b))
       enddo
+      do b=1,n
+        spin(tau)=spin(tau)+Y(b,b)*dot_product(start(:,b),back(:,b))
+      enddo
     enddo
+    spin=spin/(2*n)
     status=2
-    if (all(ieee_is_finite(hops))) status=0
+    if (all(ieee_is_finite(hops)).and.all(ieee_is_finite(spin))) status=0
   contains
-    ! Y -> Y G(t)^T with G(t) = 1 - R (L^T R)^-1 L^T.
+    ! Y -> Y G(t)^T with G(t) = 1 - R (L^T R)^-1 L^T, and back -> back (1-G(t)).
+    ! At tau=0 back starts as (L^T R)^-1 L^T.
     subroutine remove_occupied(bra_t)
       real(dp), intent(in) :: bra_t(:,:)
       real(dp) :: overlap(particles,particles),solved(particles,n),yl(n,particles)
@@ -248,6 +269,12 @@ contains
       if (info/=0) return
       call dgemm('N','T',n,particles,n,1._dp,Y,n,solved,particles,0._dp,yl,n)
       call dgemm('N','N',n,n,particles,-1._dp,yl,n,ket,particles,1._dp,Y,n)
+      if (tau==0) then
+        back=solved
+      else
+        call dgemm('N','T',particles,particles,n,1._dp,old_back,particles,ket,particles,0._dp,overlap,particles)
+        call dgemm('N','N',particles,n,particles,1._dp,overlap,particles,solved,particles,0._dp,back,particles)
+      endif
       status=0
     end subroutine
   end subroutine displaced_hops

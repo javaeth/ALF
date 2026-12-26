@@ -1,6 +1,6 @@
 ! SPDX-License-Identifier: GPL-3.0-or-later
 ! Real-space equal-time measurements shared by both Z2 projectors, and the
-! time-displaced nearest-neighbor propagators of Z2_NH.
+! time-displaced nearest-neighbor propagators and local spin correlation of Z2_NH.
 module Z2_observables_mod
   use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use Observables, only: Obser_Vec, Obser_Vec_make
@@ -12,7 +12,7 @@ module Z2_observables_mod
   public :: record_displaced_obs, z2_displaced
   character(64), parameter, public :: nh_equal(11)=[character(64)::'Ener','Kin','X','Density', &
        'Spin','Pair','W','Gauss','DensityDensity','RelativeZ','WW']
-  character(64), parameter, public :: nh_tau(3)=[character(64)::'GreenGtTau','GreenLtTau','PairTau']
+  character(64), parameter, public :: nh_tau(4)=[character(64)::'GreenGtTau','GreenLtTau','PairTau','SpinLocTau']
 contains
   subroutine setup_z2_obs(obs,lat,l1,l2,ndir,bonds,directed,dr,steps)
     type(Obser_Vec), allocatable, intent(out) :: obs(:)
@@ -20,7 +20,7 @@ contains
     integer, intent(in) :: l1,l2,ndir,bonds(:,:)
     logical, intent(in) :: directed
     integer, allocatable, intent(out) :: dr(:,:)
-    integer, optional, intent(in) :: steps   ! adds GreenGtTau, GreenLtTau and PairTau for 0..steps slices
+    integer, optional, intent(in) :: steps   ! adds the observables nh_tau for 0..steps slices
     character(64) :: names(12)
     character(64), allocatable :: label(:)
     character(64) :: loops(4)
@@ -38,7 +38,7 @@ contains
       equal=merge(11,10,ndir==3)
       names(:11)=nh_equal
     endif
-    allocate(obs(equal+merge(3,0,present(steps))),dr(n,n),label(n))
+    allocate(obs(equal+merge(size(nh_tau),0,present(steps))),dr(n,n),label(n))
     call Obser_Vec_make(obs(1),1,names(1))
     call Obser_Vec_make(obs(4),1,names(4))
     if (directed) then
@@ -87,6 +87,8 @@ contains
     do i=1,3
       call Obser_Vec_make(obs(equal+i),2*ndir*(steps+1),nh_tau(i),description=channels)
     enddo
+    write(channels(1),'(A,I0)') 'site average, tau/Dtau=0..',steps
+    call Obser_Vec_make(obs(equal+4),steps+1,nh_tau(4),description=channels(:1))
   end subroutine
 
   subroutine setup_products(obs,name,channels,n)
@@ -284,22 +286,23 @@ contains
     values=values*ndir/size(hops,2)
   end subroutine
 
-  subroutine record_displaced_obs(obs,ndir,links,x,hops,phase,weight,status)
-    type(Obser_Vec), intent(inout) :: obs(3)
+  subroutine record_displaced_obs(obs,ndir,links,x,hops,spin,phase,weight,status)
+    type(Obser_Vec), intent(inout) :: obs(4)
     integer, intent(in) :: ndir,links(:,:)   ! signs before and after time zero
-    real(dp), intent(in) :: x(2),hops(:,:,0:),weight
+    real(dp), intent(in) :: x(2),hops(:,:,0:),spin(:),weight
     complex(dp), intent(in) :: phase
     integer, intent(out) :: status
     real(dp) :: values(2*ndir*size(hops,3),3)
     integer :: i
     call z2_displaced(ndir,inserted_fields(links,x),hops,values)
     status=1
-    if (.not.all(ieee_is_finite(values))) return
-    do i=1,3
+    if (.not.all(ieee_is_finite(values)).or..not.all(ieee_is_finite(spin))) return
+    do i=1,4
       obs(i)%N=obs(i)%N+1
       obs(i)%Ave_sign=obs(i)%Ave_sign+real(phase,dp)*weight
-      obs(i)%Obs_vec=obs(i)%Obs_vec+phase*values(:,i)*weight
+      if (i<4) obs(i)%Obs_vec=obs(i)%Obs_vec+phase*values(:,i)*weight
     enddo
+    obs(4)%Obs_vec=obs(4)%Obs_vec+phase*spin*weight
     status=0
   end subroutine
 
