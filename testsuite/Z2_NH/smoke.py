@@ -88,6 +88,14 @@ def restart_in_place(root, params, first, full):
         out, proc = run('mismatch_'+label, changed)
         assert 'Incompatible checkpoint' in proc.stdout, proc.stdout
         assert (out/'Ener_scal').read_bytes() == (first/'Ener_scal').read_bytes()
+    partial = root/'partial'
+    shutil.copytree(first, partial)
+    (partial/'Ener_scal').unlink()
+    subprocess.run(['bash', script], cwd=partial, check=True, stdout=subprocess.PIPE)
+    proc = subprocess.run([ROOT/'Prog/ALF.out'], cwd=partial, text=True, timeout=60,
+                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    assert 'Incomplete or incompatible Z2_NH observable files' in proc.stdout, proc.stdout
+    assert (partial/'Kin_scal').read_bytes() == (first/'Kin_scal').read_bytes()
     # Only the configuration, as for other ALF models: accepted with a note.
     out, proc = run('no_meta', params, keep=('confout_0',))
     assert proc.returncode == 0 and 'not checked' in (out/'info').read_text(), proc.stdout

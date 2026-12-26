@@ -6,7 +6,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   use Lattices_v3, only: Lattice, Unit_cell
   use Predefined_Lattices, only: Predefined_Latt
   use WaveFunction_mod, only: WF_alloc
-  use Z2_observables_mod, only: setup_z2_obs,record_z2_obs,record_displaced_obs
+  use Z2_observables_mod, only: setup_z2_obs,record_z2_obs,record_displaced_obs,nh_equal,nh_tau
   use QMC_runtime_var
   use Z2_NH_model_mod, only: make_bonds, make_trial, measure_midpoint, checkpoint_metadata
   use Z2_NH_sampling_mod, only: evaluate_history, sweep, displaced_hops
@@ -195,7 +195,9 @@ contains
     character(384) :: signature, stored
     character(64) :: path
     logical :: has_bins, has_input, has_h5, has_output
-    integer :: ios
+    integer :: ios, i
+    logical :: present_text(size(nh_equal)+size(nh_tau)), expected(size(nh_equal)+size(nh_tau))
+    character(64), parameter :: names(*)=[nh_equal,nh_tau]
     ! Leave Initial_field unallocated. Fields_in draws independent fair
     ! Ising signs at every bond and slice after seeding, or restores a checkpoint.
     rank_id=0
@@ -209,7 +211,17 @@ contains
     ! a warm start in an empty directory. Include the displaced time grid.
     path=trim(run_directory())//'Z2_NH_run.meta'
     write(signature,'(A,4(1X,ES26.17E3),3(1X,I0))') trim(record),Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Thtrot,splitting,get_Ltau()
-    inquire(file=trim(run_directory())//'Ener_scal',exist=has_bins)
+    ! A missing energy file must not turn a partial run into a fresh start.
+    do i=1,size(names)
+      inquire(file=trim(run_directory())//trim(names(i))//'_scal',exist=present_text(i))
+    enddo
+    has_bins=any(present_text)
+    if (has_bins) then
+      expected(:size(nh_equal))=.true.
+      expected(size(nh_equal))=cell%N_coord==3
+      expected(size(nh_equal)+1:)=get_Ltau()==1
+      call require(all(present_text.eqv.expected),'Incomplete or incompatible Z2_NH observable files. Check the run directory.')
+    endif
     inquire(file=trim(run_directory())//'data.h5',exist=has_h5)
     has_bins=has_bins.or.has_h5
     if (has_bins) then

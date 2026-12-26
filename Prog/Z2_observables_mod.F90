@@ -10,6 +10,9 @@ module Z2_observables_mod
   integer, parameter :: dp=kind(0.d0)
   public :: setup_z2_obs, record_z2_obs, z2_correlations, z2_flux, z2_bond_products
   public :: record_displaced_obs, z2_displaced
+  character(64), parameter, public :: nh_equal(11)=[character(64)::'Ener','Kin','X','Density', &
+       'Spin','Pair','W','Gauss','DensityDensity','RelativeZ','WW']
+  character(64), parameter, public :: nh_tau(3)=[character(64)::'GreenGtTau','GreenLtTau','PairTau']
 contains
   subroutine setup_z2_obs(obs,lat,l1,l2,ndir,bonds,directed,dr,steps)
     type(Obser_Vec), allocatable, intent(out) :: obs(:)
@@ -22,7 +25,6 @@ contains
     character(64), allocatable :: label(:)
     character(64) :: loops(4)
     character(64), parameter :: directions(3)=[character(64)::'a1','a2','a2-a1']
-    character(64), parameter :: displaced(3)=[character(64)::'GreenGtTau','GreenLtTau','PairTau']
     character(64) :: channels(2*ndir)
     integer :: i,j,x,y,a,b,n,equal
     n=lat%N
@@ -34,8 +36,7 @@ contains
       ! have WW: the pi-flux state is uniform in W on the square lattice, but
       ! staggered between up and down triangles.
       equal=merge(11,10,ndir==3)
-      names=[character(64)::'Ener','Kin','X','Density', &
-             'Spin','Pair','W','Gauss','DensityDensity','RelativeZ','WW','']
+      names(:11)=nh_equal
     endif
     allocate(obs(equal+merge(3,0,present(steps))),dr(n,n),label(n))
     call Obser_Vec_make(obs(1),1,names(1))
@@ -84,7 +85,7 @@ contains
           trim(merge(' forward ',' backward',mod(a,2)==1)),', tau/Dtau=0..',steps
     enddo
     do i=1,3
-      call Obser_Vec_make(obs(equal+i),2*ndir*(steps+1),displaced(i),description=channels)
+      call Obser_Vec_make(obs(equal+i),2*ndir*(steps+1),nh_tau(i),description=channels)
     enddo
   end subroutine
 

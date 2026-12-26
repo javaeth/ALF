@@ -170,7 +170,7 @@ contains
       i=bonds(1,b); j=bonds(2,b)
       zi=0.5_dp*real(z(2*b-1,cut)+z(2*b-1,cut+1),dp)*sechx(1)
       zj=0.5_dp*real(z(2*b,cut)+z(2*b,cut+1),dp)*sechx(2)
-      ! i /= j, so D_ji=-G_ji and D_ij=-G_ij.
+      ! For i /= j, D_ij = <c_i^dagger c_j> = -G_ji and D_ji = -G_ij.
       ekin=ekin-2._dp*coupling*[zi*G(j,i),zj*G(i,j)]
     end do
     do s=1,2
