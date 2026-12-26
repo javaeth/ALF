@@ -346,6 +346,9 @@
         Integer                 :: IERR, SEED_IN
 #ifdef MPI
         Integer                 :: I
+#ifdef PARALLEL_PARAMS
+        Integer                 :: restarting
+#endif
 #endif
         Integer, DIMENSION(:), ALLOCATABLE :: SEED_VEC
         Logical ::   LCONF, LCONF_H5
@@ -382,6 +385,15 @@
 
             INQUIRE (FILE=File1, EXIST=LCONF)
             INQUIRE (FILE=File1_h5, EXIST=LCONF_H5)
+#ifdef PARALLEL_PARAMS
+            ! Seeds are distributed over MPI_COMM_WORLD, not Group_Comm. In
+            ! a mixed launch some ranks would wait for sends that never occur.
+            CALL MPI_ALLREDUCE(merge(1,0,LCONF.or.LCONF_H5),restarting,1,MPI_INTEGER,MPI_SUM,MPI_COMM_WORLD,IERR)
+            IF (restarting /= 0 .and. restarting /= ISIZE) THEN
+               WRITE(error_unit,*) 'Fields_in: mixed fresh and restarted parameter sets. Check all Temp_*/confin_0 files.'
+               CALL Terminate_on_error(ERROR_GENERIC,__FILE__,__LINE__)
+            ENDIF
+#endif
             IF (LCONF .and. LCONF_H5) THEN
                write(error_unit,*) "ERROR: Both plain text configuration file confin_0 and HDF5 file confin_0.h5 exists."
                write(error_unit,*) "   Delete one of them to remove ambiguity, program aborted!"

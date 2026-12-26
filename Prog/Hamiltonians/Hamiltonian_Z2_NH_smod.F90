@@ -192,6 +192,10 @@ contains
     integer :: unit, rank_id
     logical :: restart, found, matches
     character(160) :: record
+    character(384) :: signature, stored
+    character(64) :: path
+    logical :: has_bins, has_input, has_h5, has_output
+    integer :: ios
     ! Leave Initial_field unallocated. Fields_in draws independent fair
     ! Ising signs at every bond and slice after seeding, or restores a checkpoint.
     rank_id=0
@@ -200,8 +204,35 @@ contains
 #endif
     if (rank_id/=0) return
     write(record,'(A,1X,A,5(1X,I0))') 'Z2_NH_v1',trim(str_to_upper(Lattice_type)),L1,L2,N_part,dense_field_count(),Ltrot
+    ! Configuration dimensions alone do not identify an ensemble. Protect
+    ! existing bins independently, while still allowing a configuration as
+    ! a warm start in an empty directory. Include the displaced time grid.
+    path=trim(run_directory())//'Z2_NH_run.meta'
+    write(signature,'(A,4(1X,ES26.17E3),3(1X,I0))') trim(record),Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Thtrot,splitting,get_Ltau()
+    inquire(file=trim(run_directory())//'Ener_scal',exist=has_bins)
+    inquire(file=trim(run_directory())//'data.h5',exist=has_h5)
+    has_bins=has_bins.or.has_h5
+    if (has_bins) then
+      open(newunit=unit,file=path,status='old',action='read',iostat=ios)
+      call require(ios==0,'Existing output has no Z2_NH_run.meta. Use a fresh output directory.')
+      stored=''
+      read(unit,'(A)',iostat=ios) stored
+      close(unit)
+      call require(ios==0.and.stored==signature,'Incompatible checkpoint or output parameters. Use a fresh directory.')
+      inquire(file=trim(run_directory())//'confin_0',exist=has_input)
+      inquire(file=trim(run_directory())//'confin_0.h5',exist=has_h5)
+      call require(has_input.or.has_h5,'Existing bins without restart input. Run out_to_in or use a fresh directory.')
+      inquire(file=trim(run_directory())//'confout_0',exist=has_output)
+      inquire(file=trim(run_directory())//'confout_0.h5',exist=has_h5)
+      call require(.not.(has_output.or.has_h5),'Unrotated checkpoint. Run out_to_in before continuing.')
+    endif
     call checkpoint_metadata(trim(run_directory()),record,restart,found,matches)
     call require(matches,'Incompatible checkpoint metadata in confout_z2.meta or confin_z2.meta')
+    if (.not.has_bins) then
+      open(newunit=unit,file=path,status='replace',action='write')
+      write(unit,'(A)') trim(signature)
+      close(unit)
+    endif
     if (restart.and..not.found) then
       open(newunit=unit,file=trim(run_directory())//'info',position='append',status='unknown')
       write(unit,*) 'Restart without confout_z2.meta, dimensions of confin not checked'

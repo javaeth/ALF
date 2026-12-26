@@ -38,12 +38,14 @@ contains
              'Spin','Pair','W','Gauss','DensityDensity','RelativeZ','WW','']
     endif
     allocate(obs(equal+merge(3,0,present(steps))),dr(n,n),label(n))
-    do i=1,4
-      call Obser_Vec_make(obs(i),1,names(i))
-    enddo
+    call Obser_Vec_make(obs(1),1,names(1))
+    call Obser_Vec_make(obs(4),1,names(4))
     if (directed) then
       call Obser_Vec_make(obs(2),2,names(2),description=[character(64)::'Kin>','Kin<'])
       call Obser_Vec_make(obs(3),2,names(3),description=[character(64)::'X>','X<'])
+    else
+      call Obser_Vec_make(obs(2),1,names(2))
+      call Obser_Vec_make(obs(3),1,names(3))
     endif
     ! Bond origins map cell indices to the actual orbital order in GR.
     do j=1,n

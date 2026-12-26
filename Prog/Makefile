@@ -13,7 +13,9 @@ SRCS = Hamiltonians/LRC_mod.F90 control_mod.F90 Fields_mod.F90 Operator_mod.F90 
 # Restrict this change to these objects, including under parallel make.
 NH_OBJS = Dense_projector_mod.o Z2_NH_model_mod.o Z2_NH_split_mod.o Z2_NH_sampling_mod.o Hamiltonians/Hamiltonian_Z2_NH_smod.o
 NH_OBJS += Z2_observables_mod.o Z2_bond_mod.o Hamiltonians/Hamiltonian_Z2_smod.o
-FLAGS_FOR_TARGET = $(if $(filter $@,$(NH_OBJS)),$(filter-out -ffast-math,$(ALF_FLAGS_PROG)),$(ALF_FLAGS_PROG))
+# HELMA uses ifx with fast=2, which can optimize away IEEE finite checks.
+NH_FLAGS = $(filter-out -ffast-math -no-prec-div,$(subst -fp-model=fast=2,-fp-model=precise,$(ALF_FLAGS_PROG)))
+FLAGS_FOR_TARGET = $(if $(filter $@,$(NH_OBJS)),$(NH_FLAGS),$(ALF_FLAGS_PROG))
 
 # Keep native instruction selection opt-in for portable cluster binaries.
 Z2_KERNELS = Dense_projector_mod.o Z2_bond_mod.o
@@ -39,6 +41,7 @@ program: ALF.out
 .z2_flags: check_z2_flags
 	@printf '%s\n' '$(Z2_FLAGS)' | cmp -s - $@ || printf '%s\n' '$(Z2_FLAGS)' > $@
 
+$(NH_OBJS): Makefile
 $(Z2_KERNELS) Z2_NH_split_mod.o: .z2_flags
 
 ALF.out: $(DEPSFILE) $(OBJS)

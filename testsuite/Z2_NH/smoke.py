@@ -81,6 +81,13 @@ def restart_in_place(root, params, first, full):
     for name in ['confout_0', 'confout_z2.meta', *(f'{obs}_scal' for obs in NAMES)]:
         assert (out/name).read_bytes() == (full/name).read_bytes(), name
     assert 'not checked' not in (out/'info').read_text()
+    for label, changed in [
+            ('field', params.replace('Ham_h_gt=0.55d0', 'Ham_h_gt=0.75d0')),
+            ('step', params.replace('Dtau=0.125d0', 'Dtau=0.0625d0').replace('Theta=0.25d0', 'Theta=0.125d0')),
+            ('scheme', params.replace('Symm=.true.', 'Symm=.false.'))]:
+        out, proc = run('mismatch_'+label, changed)
+        assert 'Incompatible checkpoint' in proc.stdout, proc.stdout
+        assert (out/'Ener_scal').read_bytes() == (first/'Ener_scal').read_bytes()
     # Only the configuration, as for other ALF models: accepted with a note.
     out, proc = run('no_meta', params, keep=('confout_0',))
     assert proc.returncode == 0 and 'not checked' in (out/'info').read_text(), proc.stdout

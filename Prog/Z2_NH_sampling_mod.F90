@@ -447,7 +447,7 @@ contains
       real(dp), intent(in) :: bra_t(:,:)
       logical, intent(in) :: compare
       real(dp) :: drifted(n,n)
-      drifted=W
+      if (compare) drifted=W
       call split_environment(bra_t,bonds,move%factor,scheme,ket,W,logdet,status)
       if (status==0.and.compare) call Control_PrecisionG(cmplx(W,0._dp,dp),cmplx(drifted,0._dp,dp),n)
     end subroutine
