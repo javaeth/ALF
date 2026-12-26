@@ -215,18 +215,22 @@ contains
     type(Obser_Vec), intent(inout) :: obs(:)
     type(Lattice), intent(in) :: lat
     integer, intent(in) :: ndir,bonds(:,:),dr(:,:),links(:,:)
-    real(dp), intent(in) :: x,G(:,:),energies(4),gauss,weight
+    real(dp), intent(in) :: x(:)   ! h*Dtau of each field on a bond
+    real(dp), intent(in) :: G(:,:),energies(4),gauss,weight
     complex(dp), intent(in) :: phase
     integer, intent(out) :: status
     real(dp) :: spin(lat%N),pair(lat%N),nn(lat%N),flux(2*(ndir-1)),relative
-    real(dp) :: z(size(links,1)),ex,means(ndir),bb(lat%N*ndir**2),ff(lat%N*(2*(ndir-1))**2)
-    integer :: i,last
+    real(dp) :: z(size(links,1)),ex(size(x)),means(ndir),bb(lat%N*ndir**2),ff(lat%N*(2*(ndir-1))**2)
+    integer :: i,k,last
     logical :: directed
     last=size(obs)
     directed=size(links,1)==2*size(bonds,2)
     ! Insert each distinct Z between the two half transverse transfers.
     ex=exp(-x)
-    z=(real(links(:,1),dp)+real(links(:,2),dp))*ex/(1._dp+ex*ex)
+    do i=1,size(z)
+      k=1+mod(i-1,size(x))
+      z(i)=(real(links(i,1),dp)+real(links(i,2),dp))*ex(k)/(1._dp+ex(k)*ex(k))
+    enddo
     call z2_correlations(G,dr,spin,pair,nn)
     call z2_flux(lat,ndir,directed,z,flux,relative,bonds,dr,ff)
     call z2_bond_products(bonds,ndir,dr,directed,z,G,means,bb)

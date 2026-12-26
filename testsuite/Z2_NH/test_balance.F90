@@ -22,10 +22,11 @@ program test_balance
   use Control, only: Control_init
   implicit none
   integer, parameter :: maximum_states=16
-  real(dp), parameter :: coupling=0.8_dp,dt=0.25_dp,tolerance=2.e-12_dp,positive_h=0.55_dp
+  real(dp), parameter :: coupling=0.8_dp,dt=0.25_dp,tolerance=2.e-12_dp
+  real(dp), parameter :: positive_h(2)=[0.55_dp,0.9_dp]   ! fields > (odd) and < (even)
   integer :: bonds(2,1),states(2,2,maximum_states),z(2,2),candidate(2,2)
   integer :: mode,nstates,i,j,a,t,bits,mask,status
-  real(dp) :: P(2,1),green(2,2),oldgreen(2,2),newgreen(2,2),h,logweight,newlog,oldlog
+  real(dp) :: P(2,1),green(2,2),oldgreen(2,2),newgreen(2,2),h(2),logweight,newlog,oldlog
   real(dp) :: logs(maximum_states),weights(maximum_states),kernel(maximum_states,maximum_states)
   real(dp) :: composed(maximum_states,maximum_states),acceptance
   bonds(:,1)=[1,2]
@@ -90,8 +91,13 @@ program test_balance
     call check(maxval(abs(green-newgreen))<tolerance,'acceptance installs matching Green function')
   end do
   z=1; position=0; ndraws=0
-  call sweep(z,bonds,coupling,0._dp,dt,P,logweight,green,status,injected_draw)
-  call check(status==2.and.position==0.and.all(z==1),'reject h=0 before sampling')
+  do i=0,2
+    h=positive_h
+    if (i/=1) h(1)=0._dp
+    if (i/=0) h(2)=0._dp
+    call sweep(z,bonds,coupling,h,dt,P,logweight,green,status,injected_draw)
+    call check(status==2.and.position==0.and.all(z==1),'reject h=0 before sampling')
+  enddo
   do i=0,5
     do j=1,5   ! every screening mode, splitting and rebuild interval of four slices
       call check_cached_sweep(i>2,mod(i,3),j)
@@ -102,11 +108,14 @@ contains
   real(dp) function screened_probability(old,new,logratio)
     integer, intent(in) :: old(:,:),new(:,:)
     real(dp), intent(in) :: logratio
-    integer :: last,delta
+    integer :: last,delta,s
     real(dp) :: gauge
     last=size(old,2)
-    delta=count(new(:,2:)/=new(:,:last-1))-count(old(:,2:)/=old(:,:last-1))
-    gauge=tanh(positive_h*dt)**delta
+    gauge=1._dp
+    do s=1,2
+      delta=count(new(s::2,2:)/=new(s::2,:last-1))-count(old(s::2,2:)/=old(s::2,:last-1))
+      gauge=gauge*tanh(positive_h(s)*dt)**delta
+    enddo
     screened_probability=min(1._dp,gauge)*min(1._dp,exp(logratio)/gauge)
   end function
 

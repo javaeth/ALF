@@ -27,6 +27,7 @@ def samples(path):
 
 def run(task,dt=.25):
     directory,model,lattice,h,index = task
+    field = f'Ham_h_gt={h}, Ham_h_lt={h}' if model=='Z2_NH' else f'Ham_h={h}'
     out = directory/f'{model}-{lattice}-{h}-{index}'
     out.mkdir()
     (out/'seeds').write_text(SEEDS[index]+'\n')
@@ -38,7 +39,7 @@ def run(task,dt=.25):
 /
 &VAR_{model}
  {'FullExponential=.true.,' if model=='Z2_NH' else ''}
- Ham_h={h}, N_SUN=2, N_part=2,
+ {field}, N_SUN=2, N_part=2,
  Dtau={dt}, Theta=0.25, Projector=.true., Symm=.false.
 /
 &VAR_QMC

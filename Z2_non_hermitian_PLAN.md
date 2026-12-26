@@ -61,6 +61,8 @@ The only time discretization is between the kinetic and transverse terms. The fu
 
 > **Amendment, December 2026.** The production default is now the symmetric product of bond exponentials, selected by `Symm`. The full exponential of this plan remains available with `FullExponential=.true.` and is the reference for the anchors below. The requirements `Symm false` in this plan no longer apply to `Z2_NH`. See [bond splitting](testsuite/Z2_NH/README.md#bond-splitting-of-the-hopping-slice).
 
+> **Amendment, 26 December 2026.** Each field now has its own transverse field, `Ham_h_gt` for the odd fields > and `Ham_h_lt` for the even fields <. Read h in this plan as the value belonging to the field a, so x and w depend on a. For unequal values $S H(h^>,h^<) S^{-1}=H(h^<,h^>)^\dagger$ replaces $SHS^{-1}=H^\dagger$. See [separate transverse fields](testsuite/Z2_NH/README.md#separate-transverse-fields).
+
 For one temporal link let $w(s',s)=\cosh x$ for equal signs and $\sinh x$ for opposite signs. With normalized trial states the contribution of a complete history is
 $$
  W(z)=2^{-F}e^{Fx}
@@ -228,7 +230,7 @@ Create `Scripts_and_Parameters_files/Z2_NH/{Square,Triangular}/parameters`. Use 
  Model='Z2_NH', Lattice_type='Square', L1=3, L2=3
 /
 &VAR_Z2_NH
- Ham_h=0.55d0, N_SUN=2, N_part=3,
+ Ham_h_gt=0.55d0, Ham_h_lt=0.55d0, N_SUN=2, N_part=3,
  Dtau=0.125d0, Theta=0.25d0, Projector=.true., Symm=.true.
 /
 &VAR_QMC

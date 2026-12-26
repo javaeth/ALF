@@ -7,7 +7,7 @@ program history_driver
   integer :: n, nb, nt, p, status, i
   integer, allocatable :: bonds(:,:), z(:,:)
   real(dp), allocatable :: trial(:,:), green(:,:)
-  real(dp) :: coupling,h,dt,logw,energies(3),density
+  real(dp) :: coupling,h(2),dt,logw,energies(3),density
   read(*,*) n,nb,nt,p
   read(*,*) coupling,h,dt
   allocate(bonds(2,nb),z(2*nb,nt),trial(n,p),green(n,n))

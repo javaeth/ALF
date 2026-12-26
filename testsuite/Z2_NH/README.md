@@ -25,7 +25,8 @@ To run several parameter sets in one job, for example a scan in h, configure ALF
 | GaugeScreen | In `&VAR_Z2_NH`, the default `.true.` tests the local gauge factor before computing the fermion determinant. Use `.false.` to reproduce the original joint Metropolis rule. |
 | Symm | In `&VAR_Z2_NH`, as in ALF's Trotter decomposition. The default `.true.` builds each hopping slice as the symmetric product of bond exponentials, `.false.` as the asymmetric one. See [bond splitting](#bond-splitting-of-the-hopping-slice). Files written before this option existed contain `Symm=.false.`, which was then mandatory. Change them to `.true.`, or they now select the asymmetric product. |
 | FullExponential | In `&VAR_Z2_NH`. The default `.false.` uses the bond product. `.true.` exponentiates the whole hopping and ignores Symm. Use it as a reference and to continue data taken before the bond splitting. Its cost per sweep grows as N⁴ instead of N³. |
-| Ham_g, Ham_h | Omit `Ham_g` for unit hopping. Set `Ham_h` to a positive transverse field in hopping units. |
+| Ham_g | Hopping amplitude. Omit it for unit hopping. |
+| Ham_h_gt, Ham_h_lt | Positive transverse fields h^> and h^< in hopping units, default 1. See [separate transverse fields](#separate-transverse-fields). They replace the former single `Ham_h`. Set both to the old value to reproduce earlier runs. |
 | L1, L2 | Both ≥2. Length-two directions retain parallel links, each with its own pair of fields. |
 | N_part | Required particle count per spin between zero and N. The first N_part sites are doubly occupied in both trial states, with each link spin in +X. This fixes every Gauss eigenvalue to +1. |
 | Nwrap | In `&VAR_QMC`, number of slices after which the propagated W is rebuilt from scratch, default 10. See [orbital stabilization](#orbital-stabilization). |
@@ -38,9 +39,20 @@ To run several parameter sets in one job, for example a scan in h, configure ALF
 
 See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for definitions, component order and exact finite-step checks. For text output, run `"$ALF_DIR/Analysis/ana.out" Spin_scal Pair_scal DensityDensity_scal Flux_scal Gauss_scal RelativeZ_scal Bond_scal BondBond_scal FluxFlux_scal` in the output directory.
 
-Each sweep visits every directed field at each time slice in sequence. It proposes a single sign flip with probability 1/2 at each visit. Sampling requires **h > 0** because a single flip cannot connect the allowed static histories at h=0. At small positive h, track midpoint signs and compare independent starts to detect freezing. The exact fixed-history evaluator still accepts h=0.
+Each sweep visits every directed field at each time slice in sequence. It proposes a single sign flip with probability 1/2 at each visit. Sampling requires **h^> > 0 and h^< > 0** because a single flip cannot connect the allowed static histories at h=0. At small positive h, track midpoint signs and compare independent starts to detect freezing. The exact fixed-history evaluator still accepts h=0.
 
 For positive h each sweep stores QR-stabilized left suffixes and advances a rolling right prefix. A local proposal that passes the gauge test obtains the determinant ratio from a [low-rank update](#local-updates-with-the-bond-product), or with `FullExponential` from one new exponential and the small overlap determinant. Common triangular factors cancel in the ratio. The midpoint is rebuilt from the accepted slices after the scan. Check equilibration independently, especially for small h and long projections. Localized trial states can break translation symmetry at finite Theta. Check trial overlap, convergence with Theta and the Dtau extrapolation before making ground-state claims.
+
+## Separate transverse fields
+
+Every bond b = (i,j), with j the neighbor of i along a1, a2 or a2−a1, carries two independent Pauli fields, each with its own dynamics:
+
+    H = g Σ_b,σ ( Z_b^> c†_iσ c_jσ + Z_b^< c†_jσ c_iσ ) − h^> Σ_b X_b^> − h^< Σ_b X_b^<
+
+* `Ham_h_gt` is h^>. It flips Z^>, the odd rows of the field array. `Ham_h_lt` is h^< and flips Z^<, the even rows.
+* The Gauss law, the trial state and the positive weight det² do not depend on the two values. Both must be positive, because a single flip cannot change a field that is constant in time.
+* Exchanging the two fields on every bond gives S H(h^>,h^<) S⁻¹ = H(h^<,h^>)†. An inversion of the lattice also exchanges them. Hence (h^>,h^<) and (h^<,h^>) have the same energy, `Kin` and `Trans`, up to the bond-order error of `Symm=.false.`. For h^> ≠ h^< inversion is broken, and quantities odd under the exchange, such as the difference of the two directed hops on a bond, can be nonzero.
+* `Trans` is the sum of both transverse terms. `Bond` sums both directed hops of a bond.
 
 ## Orbital stabilization
 
@@ -77,7 +89,7 @@ side separately for each field and size. Initializing successfully at
 
 ### Local acceptance
 
-Let Δk be the change in the number of mismatched open-time links. For a flip at (a,t), add +1 for each equal neighbor and −1 for each opposite neighbor on the same line. Endpoints have just one neighbor. Set b = tanh(h Dtau)^Δk and f = Wf_new/Wf_old.
+Let Δk be the change in the number of mismatched open-time links. For a flip at (a,t), add +1 for each equal neighbor and −1 for each opposite neighbor on the same line. Endpoints have just one neighbor. Set b = tanh(h Dtau)^Δk with the h of the flipped field and f = Wf_new/Wf_old.
 
 * With screening, draw one uniform u. Reject immediately if u ≥ min(1,b). Otherwise compute f and accept if u/min(1,b) < min(1,f). The code uses logarithms throughout.
 * Without screening, accept with probability min(1,b f).
@@ -124,12 +136,12 @@ The product with the transverse field is the same symmetric step for both settin
 | | Symm=.true. | Symm=.false. |
 |---|---|---|
 | Error per slice | Δτ³ | Δτ² |
-| Energy, kinetic energy, density correlations at fixed Θ | Δτ² | Δτ² |
+| Energy, kinetic energy, density correlations at fixed Θ | Δτ² | Δτ² for h^> = h^<, otherwise Δτ |
 | Quantities odd under exchange of the two fields, such as the difference of the two directed hops on a bond | Δτ² | Δτ |
 | Rank of a single flip | ≤ 4 | ≤ 2 |
 
 * The error of the symmetric product has the order of the transverse-field splitting. The argument only uses that the product is a palindrome, not that H is Hermitian.
-* Let c be the coefficient of Δτ in an observable for the asymmetric product. Reversing the bond order changes the sign of c. Exchanging the two fields on every bond while reading the projection backwards also reverses the bond order. Hence c vanishes for observables even under this exchange and survives for odd ones. For those, the asymmetric product needs an extrapolation linear in Δτ.
+* Let c be the coefficient of Δτ in an observable for the asymmetric product. Reversing the bond order changes the sign of c. Exchanging the two fields on every bond while reading the projection backwards also reverses the bond order. Hence c vanishes for observables even under this exchange and survives for odd ones. For those, the asymmetric product needs an extrapolation linear in Δτ. The exchange also swaps h^> and h^<. For different values it only relates c at (h^>,h^<) to −c at (h^<,h^>), so even observables have an error of order Δτ too. Use `Symm=.true.` there.
 * The coefficients differ between the two products and the full exponential. Extrapolate each setting separately and never combine their data at finite Δτ.
 * Both products preserve the Gauss sector and the positive weight det² exactly, because conjugation by a star flip acts on every factor separately.
 * The order of the bonds breaks lattice symmetries at the order of the discretization error.

@@ -42,7 +42,8 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   logical :: FullExponential = .false.   ! Reference: exponentiate the whole hopping, O(N^4), ignores Symm
   integer :: N_part = -1   ! Explicit particles per spin
   real(kind=kind(0.d0)) :: Ham_g = 1.d0
-  real(kind=kind(0.d0)) :: Ham_h = 1.d0
+  real(kind=kind(0.d0)) :: Ham_h_gt = 1.d0   ! h^>, transverse field of Z^> in Z^> c_i^dagger c_j, j = i + direction
+  real(kind=kind(0.d0)) :: Ham_h_lt = 1.d0   ! h^<, transverse field of Z^< in Z^< c_j^dagger c_i
   real(kind=kind(0.d0)) :: Dtau = 0.1d0
   real(kind=kind(0.d0)) :: Theta = 1.d0
   !#PARAMETERS END#
@@ -105,8 +106,9 @@ contains
     call require(real(L1,rk)*real(L2,rk)*6 <= real(huge(Ndim),rk),'Lattice exceeds index range')
     call require(N_part>=0 .and. N_part<=L1*L2,'Specify N_part between 0 and L1*L2 per spin')
     call require(N_SUN==2 .and. Projector,'Require N_SUN=2, Projector=T')
-    call require(all(ieee_is_finite([Ham_g,Ham_h,Dtau,Theta])),'Nonfinite g, h, Dtau or Theta')
-    call require(Ham_h>0 .and. Dtau>0 .and. Theta>0,'Require Ham_h > 0 for sequential updates and positive Dtau, Theta')
+    call require(all(ieee_is_finite([Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Theta])),'Nonfinite g, h, Dtau or Theta')
+    call require(min(Ham_h_gt,Ham_h_lt)>0 .and. Dtau>0 .and. Theta>0, &
+                 'Require Ham_h_gt, Ham_h_lt > 0 for sequential updates and positive Dtau, Theta')
     steps=Theta/Dtau
     call require(steps>=0.5_rk .and. 2*steps<real(huge(Ltrot),rk),'Theta/Dtau out of range')
     Thtrot=nint(steps)
@@ -159,7 +161,7 @@ contains
         write(unit_info,*) 'Symm. decomp of the hopping bonds',Symm
         write(unit_info,*) 'Nwrap, slices between rebuilds',get_Nwrap()
       endif
-      write(unit_info,*) 'g, h, Dtau, Theta',Ham_g,Ham_h,Dtau,Theta
+      write(unit_info,*) 'g, h>, h<, Dtau, Theta',Ham_g,Ham_h_gt,Ham_h_lt,Dtau,Theta
       write(unit_info,*) 'Slices, midpoint, sweeps/bin, bins',Ltrot,Thtrot,get_NSweep(),get_NBin()
       write(unit_info,*) 'Gauss +1, gauge |+x>, paired first N_part sites',N_part
       close(unit_info)
@@ -201,14 +203,15 @@ contains
     allocate(z(dense_field_count(),Ltrot),green(Ndim,Ndim))
     call require(all(abs(real(nsigma%f,rk))==1._rk .and. aimag(nsigma%f)==0._rk),'Expected real Ising signs')
     z=nint(real(nsigma%f,rk))
-    call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,splitting=splitting,interval=get_Nwrap())
+    call evaluate_history(z,bonds,Ham_g,[Ham_h_gt,Ham_h_lt],Dtau,trial,log_weight,green,status, &
+                          splitting=splitting,interval=get_Nwrap())
     call require(status==0,'Initial or restarted history has zero weight or failed factorization')
   end subroutine
 
   subroutine dense_sweep(GR)
     complex(rk), intent(out) :: GR(:,:,:)
     integer :: status
-    call sweep(z,bonds,Ham_g,Ham_h,Dtau,trial,log_weight,green,status,gauge_screen=GaugeScreen, &
+    call sweep(z,bonds,Ham_g,[Ham_h_gt,Ham_h_lt],Dtau,trial,log_weight,green,status,gauge_screen=GaugeScreen, &
                splitting=splitting,interval=get_Nwrap())
     call require(status==0,'Numerical failure in projector sweep')
     nsigma%f=cmplx(z,0,kind=rk)
@@ -231,15 +234,15 @@ contains
     real(rk), allocatable :: work(:,:)
     real(rk) :: values(4)
     call require(Ntau==Thtrot,'Expected a midpoint measurement')
-    call measure_midpoint(z,bonds,Ham_g,Ham_h,Dtau,real(GR(:,:,1),rk),values(1:3),values(4))
+    call measure_midpoint(z,bonds,Ham_g,[Ham_h_gt,Ham_h_lt],Dtau,real(GR(:,:,1),rk),values(1:3),values(4))
     ! Cycle through sites without drawing any Monte Carlo random numbers.
     probe_site=mod(probe_site,Ndim)+1
     allocate(work(Ndim,Ndim))
-    call evaluate_history(z,bonds,Ham_g,Ham_h,Dtau,trial,inserted,work,status,gauss_site=probe_site, &
+    call evaluate_history(z,bonds,Ham_g,[Ham_h_gt,Ham_h_lt],Dtau,trial,inserted,work,status,gauss_site=probe_site, &
                           splitting=splitting,interval=get_Nwrap())
     call require(status==0,'Gauss insertion failed')
     gauss=exp(inserted-log_weight)
-    call record_z2_obs(Obs_scal,latt,cell%N_coord,bonds,displacement,z(:,Ntau:Ntau+1),Ham_h*Dtau, &
+    call record_z2_obs(Obs_scal,latt,cell%N_coord,bonds,displacement,z(:,Ntau:Ntau+1),[Ham_h_gt,Ham_h_lt]*Dtau, &
                        real(GR(:,:,1),rk),values,gauss,Phase,Mc_step_weight,status)
     call require(status==0,'Nonfinite midpoint measurement')
   end subroutine

@@ -7,23 +7,30 @@ program test_cycles
   use Z2_NH_split_mod, only: full_exponential,asymmetric_bonds,symmetric_bonds
   implicit none
   integer, parameter :: dp=kind(0.d0)
-  call enumerate_cycle(3,5.27919115126646d0,-0.109265081123687d0,-3.28876198171398d0,full_exponential)
-  call enumerate_cycle(4,9.14844558063012d0,-0.107045231145274d0,-4.38893694838047d0,full_exponential)
+  call enumerate_cycle(3,5.27919115126646d0,-0.109265081123687d0,-3.28876198171398d0,full_exponential,[0.55d0,0.55d0])
+  call enumerate_cycle(4,9.14844558063012d0,-0.107045231145274d0,-4.38893694838047d0,full_exponential,[0.55d0,0.55d0])
   ! Bond splittings, see split_reference.py. The references apply the ordered bond
   ! factors to the many-body state on the full gauge-field space, no determinants.
-  call enumerate_cycle(3,5.27944038467258d0,-0.109575645835007d0,-3.28868338785214d0,symmetric_bonds)
-  call enumerate_cycle(4,9.14849433110707d0,-0.107093196205894d0,-4.38892797096838d0,symmetric_bonds)
-  call enumerate_cycle(3,5.28243117073789d0,-0.112014009062838d0,-3.28793399086341d0,asymmetric_bonds)
-  call enumerate_cycle(4,9.1488946775988d0,-0.107375311925868d0,-4.38886441748852d0,asymmetric_bonds)
+  call enumerate_cycle(3,5.27944038467258d0,-0.109575645835007d0,-3.28868338785214d0,symmetric_bonds,[0.55d0,0.55d0])
+  call enumerate_cycle(4,9.14849433110707d0,-0.107093196205894d0,-4.38892797096838d0,symmetric_bonds,[0.55d0,0.55d0])
+  call enumerate_cycle(3,5.28243117073789d0,-0.112014009062838d0,-3.28793399086341d0,asymmetric_bonds,[0.55d0,0.55d0])
+  call enumerate_cycle(4,9.1488946775988d0,-0.107375311925868d0,-4.38886441748852d0,asymmetric_bonds,[0.55d0,0.55d0])
+  ! Different transverse fields for > and <. Exchanging them leaves the first two
+  ! forms unchanged. Only the asymmetric product tells > from < in these sums.
+  call enumerate_cycle(3,7.12299665419347d0,-0.105190619921669d0,-3.8879179894103d0,full_exponential,[0.4d0,0.9d0])
+  call enumerate_cycle(3,7.12331602605455d0,-0.105483767555204d0,-3.88783961833782d0,symmetric_bonds,[0.4d0,0.9d0])
+  call enumerate_cycle(3,7.12793491085379d0,-0.108475547734002d0,-3.88724718222094d0,asymmetric_bonds,[0.4d0,0.9d0])
+  call enumerate_cycle(3,7.12645259249961d0,-0.107144624732676d0,-3.88693894378047d0,asymmetric_bonds,[0.9d0,0.4d0])
+  call enumerate_cycle(4,13.6419611606458d0,-0.103093017851166d0,-5.18808966538401d0,symmetric_bonds,[0.4d0,0.9d0])
   print *, 'Z2_NH exhaustive cycle anchors passed'
 contains
-  subroutine enumerate_cycle(n,reference_den,reference_kin,reference_trans,splitting)
+  subroutine enumerate_cycle(n,reference_den,reference_kin,reference_trans,splitting,h)
     integer, intent(in) :: n,splitting
-    real(dp), intent(in) :: reference_den,reference_kin,reference_trans
+    real(dp), intent(in) :: reference_den,reference_kin,reference_trans,h(2)
     integer :: bonds(2,n),z(2*n,2),history,t,a,bit,status,accepted,zeros
     real(dp) :: trial(n,1),green(n,n),energies(3),density,logweight,weight
     real(dp) :: sums(5),correction(5),values(5),averages(4)
-    real(dp), parameter :: coupling=0.8d0,h=0.55d0,dt=0.25d0,tolerance=1.d-10
+    real(dp), parameter :: coupling=0.8d0,dt=0.25d0,tolerance=1.d-10
     do a=1,n
       bonds(1,a)=a
       bonds(2,a)=mod(a,n)+1

@@ -33,35 +33,65 @@ program model_sampling_test
     call check(count(stars==a)==2,'two endpoints per field')
   end do
   z=1
-  call gauge_log_weight(z,0.55_dp,0.25_dp,logw,status)
+  call gauge_log_weight(z,[0.55_dp,0.55_dp],0.25_dp,logw,status)
   expected=6._dp*(0.1375_dp-log(2._dp)+log(cosh(0.1375_dp)))
   call check(status==0 .and. abs(logw-expected)<1.e-14_dp,'absolute open gauge weight')
   z(1,1)=-1
-  call gauge_log_weight(z,0.55_dp,0.25_dp,logw,status)
+  call gauge_log_weight(z,[0.55_dp,0.55_dp],0.25_dp,logw,status)
   call check(abs(logw-expected-log(tanh(0.1375_dp)))<1.e-14_dp,'one endpoint kink')
-  call gauge_log_weight(z,0._dp,0.25_dp,logw,status)
+  call gauge_log_weight(z,[0._dp,0._dp],0.25_dp,logw,status)
   call check(status==1,'h=0 rejects kink')
   z=1
-  call gauge_log_weight(z,0._dp,0.25_dp,logw,status)
+  call gauge_log_weight(z,[0._dp,0._dp],0.25_dp,logw,status)
   call check(status==0 .and. abs(logw+6._dp*log(2._dp))<1.e-14_dp,'h=0 boundary normalization')
   call check(metropolis_accept(0._dp,1._dp,0.9_dp),'uphill acceptance')
   call check(.not.metropolis_accept(0._dp,-1._dp,0.9_dp),'downhill rejection')
   call check(metropolis_accept(0._dp,-1._dp,0.1_dp),'downhill acceptance')
-  call evaluate_history(z,bonds,0._dp,0.55_dp,0.25_dp,P,logw,green,status)
+  call evaluate_history(z,bonds,0._dp,[0.55_dp,0.55_dp],0.25_dp,P,logw,green,status)
   call check(status==0,'zero coupling evaluator')
   expected=6._dp*(0.1375_dp-log(2._dp)+log(cosh(0.1375_dp)))
   call check(abs(logw-expected)<1.e-13_dp,'determinant square normalization')
-  call measure_midpoint(z,bonds,0._dp,0.55_dp,0.25_dp,green,energy,density)
+  call measure_midpoint(z,bonds,0._dp,[0.55_dp,0.55_dp],0.25_dp,green,energy,density)
   call check(abs(density-2._dp/3._dp)<1.e-13_dp,'density')
   call check(abs(energy(2))<1.e-14_dp,'zero kinetic energy')
   call check(abs(energy(3)+3.3_dp*tanh(0.1375_dp))<1.e-13_dp,'equal-link midpoint transverse insertion')
   call check(abs(energy(1)-sum(energy(2:3)))<1.e-14_dp,'energy sum')
   ! At very large h the absolute log normalization can dwarf log(det^2).
   ! The log ratio used in Metropolis must still resolve the fermion term.
-  call evaluate_history(z,bonds,0.8_dp,1.e20_dp,0.25_dp,P,logw,green,status,relative)
+  call evaluate_history(z,bonds,0.8_dp,[1.e20_dp,1.e20_dp],0.25_dp,P,logw,green,status,relative)
   call check(status==0,'large transverse-field weight')
   expected=2._dp*log((exp(-0.8_dp)+2._dp*exp(0.4_dp))/3._dp)
   call check(abs(relative-expected)<1.e-12_dp,'relative log weight retains fermion factor')
+
+  ! Separate transverse fields, 0.4 for > (odd fields) and 0.8 for <.
+  z=1
+  call gauge_log_weight(z,[0.4_dp,0.8_dp],0.25_dp,logw,status)
+  expected=3._dp*(0.3_dp-2._dp*log(2._dp)+log(cosh(0.1_dp))+log(cosh(0.2_dp)))
+  call check(status==0 .and. abs(logw-expected)<1.e-14_dp,'open weight for two fields')
+  do a=1,6
+    z(a,1)=-1
+    call gauge_log_weight(z,[0.4_dp,0.8_dp],0.25_dp,logw,status,relative)
+    call check(abs(relative-log(tanh(merge(0.1_dp,0.2_dp,mod(a,2)==1))))<1.e-14_dp,'kink of > and <')
+    call check(abs(logw-expected-relative)<1.e-14_dp,'relative weight for two fields')
+    call gauge_log_weight(z,[0._dp,0.8_dp],0.25_dp,logw,status)
+    call check(status==mod(a,2),'only > is frozen')
+    call gauge_log_weight(z,[0.4_dp,0._dp],0.25_dp,logw,status)
+    call check(status==1-mod(a,2),'only < is frozen')
+    z(a,1)=1
+  end do
+  z(1,1)=-1
+  call evaluate_history(z,bonds,0.8_dp,[0.4_dp,0.8_dp],0.25_dp,P,logw,green,status)
+  call check(status==0,'two fields evaluator')
+  call measure_midpoint(z,bonds,0.8_dp,[0.4_dp,0.8_dp],0.25_dp,green,energy,density)
+  expected=-0.4_dp*(2*tanh(0.1_dp)+1/tanh(0.1_dp))-2.4_dp*tanh(0.2_dp)
+  call check(abs(energy(3)-expected)<1.e-13_dp,'transverse energy for two fields')
+  expected=0._dp
+  do a=1,3
+    ! The kink removes the first > hop. All other signs are +1.
+    if (a>1) expected=expected-1.6_dp*green(bonds(2,a),bonds(1,a))/cosh(0.1_dp)
+    expected=expected-1.6_dp*green(bonds(1,a),bonds(2,a))/cosh(0.2_dp)
+  end do
+  call check(abs(energy(2)-expected)<1.e-13_dp,'kinetic energy for two fields')
 
 contains
   subroutine check(ok,message)

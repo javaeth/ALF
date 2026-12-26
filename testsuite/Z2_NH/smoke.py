@@ -104,8 +104,19 @@ def smoke(root, lattice):
         assert (root/'default'/name).read_bytes() == (root/'first'/name).read_bytes()
     simulate(root/'joint', one.replace('GaugeScreen=.true.', 'GaugeScreen=.false.'))
     assert 'Local gauge screening enabled F' in ' '.join((root/'joint/info').read_text().split())
-    simulate(root/'frozen', one.replace('Ham_h=0.55d0','Ham_h=0.d0'),
-             failure='Require Ham_h > 0')
+    # Each field has its own transverse field. The hopping energy measured with
+    # the two different weights must agree with the sum of the measured bonds.
+    split_fields = []
+    for name, gt, lt in [('gt', 1.1, .55), ('lt', .55, 1.1)]:
+        fields = one.replace('Ham_h_gt=0.55d0', f'Ham_h_gt={gt}d0').replace('Ham_h_lt=0.55d0', f'Ham_h_lt={lt}d0')
+        kin = simulate(root/f'fields_{name}', fields)[1]
+        bonds = re.split(r'[(),\s]+', (root/f'fields_{name}/Bond_scal').read_text().splitlines()[0].strip())
+        assert abs(kin[0]-9*sum(map(float, bonds[1:-1:2]))) < 1e-10
+        split_fields.append((root/f'fields_{name}/confout_0').read_bytes())
+    assert len({*split_fields, (root/'first/confout_0').read_bytes()}) == 3
+    for name in ['Ham_h_gt', 'Ham_h_lt']:
+        simulate(root/f'frozen_{name}', one.replace(f'{name}=0.55d0', f'{name}=0.d0'),
+                 failure='Require Ham_h_gt, Ham_h_lt > 0')
     # Each choice of slice restarts exactly, and the three sample different weights.
     results = [first]
     for name, old, new, line in [
@@ -118,7 +129,7 @@ def smoke(root, lattice):
         tail = simulate(root/f'{name}_last', other, root/f'{name}_first')
         assert both == [a+b for a, b in zip(results[-1], tail)]
     assert all(a != b for i, a in enumerate(results) for b in results[:i])
-    unit = simulate(root/'unit', one.replace('Ham_h=', 'Ham_g=1.d0, Ham_h='))
+    unit = simulate(root/'unit', one.replace('Ham_h_gt=', 'Ham_g=1.d0, Ham_h_gt='))
     assert unit == first
     assert (root/'unit/confout_0').read_bytes() == (root/'first/confout_0').read_bytes()
     last = simulate(root/'last', one, root/'first')
@@ -127,11 +138,11 @@ def smoke(root, lattice):
     restart_in_place(root, one, root/'first', root/'full')
     fields = 36 if lattice == 'Square' else 54
     assert (root/'full/confout_z2.meta').read_text().split()[-2:] == [str(fields),'4']
-    free = simulate(root/'free', one.replace('Ham_h=', 'Ham_g=0.d0, Ham_h='))
+    free = simulate(root/'free', one.replace('Ham_h_gt=', 'Ham_g=0.d0, Ham_h_gt='))
     assert free[1] == [0.]
     simulate(root/'bad_sign', one, root/'first', 'Expected real Ising signs', True)
     simulate(root/'bad_meta', one.replace('N_part=3','N_part=2'), root/'first', 'Incompatible checkpoint')
-    for key, old, new in [('Ham_h','0.55d0','-1.d0'), ('Projector','.true.','.false.'),
+    for key, old, new in [('Ham_h_gt','0.55d0','-1.d0'), ('Ham_h_lt','0.55d0','-1.d0'), ('Projector','.true.','.false.'),
                           ('Theta','0.25d0','0.24d0'), ('Ltau','0','1')]:
         simulate(root/key, one.replace(f'{key}={old}',f'{key}={new}'), failure='Z2_NH:')
     print(lattice, 'integrated projector and restart passed')

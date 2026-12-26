@@ -86,9 +86,9 @@ program test_measure
   bonds(:,1)=[1,2]
   trial(:,1)=[.5d0,sqrt(.75d0)]
   z=1
-  call evaluate_history(z(:2,:),bonds,0.d0,0.d0,.1d0,trial,w,green,status)
+  call evaluate_history(z(:2,:),bonds,0.d0,[0.d0,0.d0],.1d0,trial,w,green,status)
   if (status/=0) error stop 'NH norm'
-  call evaluate_history(z(:2,:),bonds,0.d0,0.d0,.1d0,trial,wg,green,status,gauss_site=1)
+  call evaluate_history(z(:2,:),bonds,0.d0,[0.d0,0.d0],.1d0,trial,wg,green,status,gauss_site=1)
   if (status/=0.or.abs(exp(wg-w)-.25d0)>tol) error stop 'NH Gauss'
   call bond_logdet(bonds,z(:1,:),0.d0,trial,w,status)
   if (status/=0) error stop 'H norm'

@@ -31,51 +31,55 @@ contains
   end function log_kink
 
   ! Includes both normalized boundaries and every OPEN temporal link.
+  ! h holds the transverse fields of > (odd rows of z) and < (even rows).
   subroutine gauge_log_weight(z,h,dt,logweight,status,relative)
     integer, intent(in) :: z(:,:)
-    real(dp), intent(in) :: h,dt
+    real(dp), intent(in) :: h(2),dt
     real(dp), intent(out) :: logweight
     real(dp), optional, intent(out) :: relative
     integer, intent(out) :: status
-    integer :: nt,nf,t
-    real(dp) :: x,logcosh,logtanh,kinks
+    integer :: nt,nb,t,s
+    real(dp) :: x,logcosh,links,constant,kinks
     status=2; logweight=ieee_value(0._dp,ieee_negative_inf)
-    nt=size(z,2); nf=size(z,1)
-    if (nt<2 .or. mod(nt,2)/=0 .or. nf<1) return
+    nt=size(z,2); nb=size(z,1)/2
+    if (nt<2 .or. mod(nt,2)/=0 .or. nb<1 .or. size(z,1)/=2*nb) return
     if (any(z/=1 .and. z/=-1)) return
-    if (.not.ieee_is_finite(h) .or. .not.ieee_is_finite(dt)) return
-    if (h<0._dp .or. dt<=0._dp) return
-    x=h*dt
-    if (.not.ieee_is_finite(x)) return
-    kinks=0._dp
-    do t=1,nt-1
-      kinks=kinks+real(count(z(:,t)/=z(:,t+1)),dp)
-    end do
-    if (h==0._dp) then
-      if (kinks>0._dp) then
-        status=1
-        return
+    if (.not.all(ieee_is_finite(h)) .or. .not.ieee_is_finite(dt)) return
+    if (any(h<0._dp) .or. dt<=0._dp) return
+    if (.not.all(ieee_is_finite(h*dt))) return
+    links=0._dp; constant=0._dp
+    do s=1,2
+      kinks=0._dp
+      do t=1,nt-1
+        kinks=kinks+real(count(z(s::2,t)/=z(s::2,t+1)),dp)
+      end do
+      if (h(s)==0._dp) then
+        if (kinks>0._dp) then
+          status=1
+          return
+        end if
+        constant=constant-real(nb,dp)*log(2._dp)
+        cycle
       end if
-      logweight=-real(nf,dp)*log(2._dp)
-      if (present(relative)) relative=0._dp
-    else
+      x=h(s)*dt
       ! Avoid cancellation in log(cosh x) at small x, overflow at large x.
       if (x<1._dp) then
         logcosh=log(1._dp+2._dp*sinh(0.5_dp*x)**2)
       else
         logcosh=x+log(1._dp+exp(-2._dp*x))-log(2._dp)
       end if
-      logtanh=log_kink(h,dt)
-      if (present(relative)) relative=kinks*logtanh
-      logweight=real(nf,dp)*(x-log(2._dp))+real(nf,dp)*real(nt-1,dp)*logcosh+kinks*logtanh
-    end if
+      links=links+kinks*log_kink(h(s),dt)
+      constant=constant+real(nb,dp)*(x-log(2._dp))+real(nb,dp)*real(nt-1,dp)*logcosh
+    end do
+    if (present(relative)) relative=links
+    logweight=constant+links
     if (.not.ieee_is_finite(logweight)) return
     status=0
   end subroutine gauge_log_weight
 
   subroutine evaluate_history(z,bonds,coupling,h,dt,P,logW,G,status,relative,slices,gauss_site,splitting,interval)
     integer, intent(in) :: z(:,:),bonds(:,:)
-    real(dp), intent(in) :: coupling,h,dt,P(:,:)
+    real(dp), intent(in) :: coupling,h(2),dt,P(:,:)   ! h of > and <
     real(dp), intent(out) :: logW,G(:,:)
     real(dp), optional, intent(out) :: relative
     integer, intent(out) :: status
@@ -168,7 +172,7 @@ contains
   subroutine sweep(z,bonds,coupling,h,dt,P,logW,G,status,uniform,gauge_screen,splitting,interval)
     integer, intent(inout) :: z(:,:)
     integer, intent(in) :: bonds(:,:)
-    real(dp), intent(in) :: coupling,h,dt,P(:,:)
+    real(dp), intent(in) :: coupling,h(2),dt,P(:,:)   ! h of > and <
     real(dp), intent(inout) :: logW,G(:,:)
     integer, intent(out) :: status
     procedure(uniform_draw), optional :: uniform
@@ -183,10 +187,10 @@ contains
     integer :: a,t,nt,n,particles,code,delta_kinks,scheme,nwrap
     real(dp) :: u
     real(dp) :: scale,current,trial,loggauge,links
-    real(dp) :: logtanh,gate,logu,theta,logdet,newdet
+    real(dp) :: logtanh(2),gate,logu,theta,logdet,newdet
     logical :: accepted,screen,split
     status=2
-    if (h<=0._dp) return
+    if (any(h<=0._dp)) return
     screen=.true.
     if (present(gauge_screen)) screen=gauge_screen
     scheme=full_exponential
@@ -206,7 +210,7 @@ contains
     endif
     if (status/=0) return
     allocate(candidate(size(z,1),size(z,2)))
-    if (screen) logtanh=log_kink(h,dt)
+    if (screen) logtanh=[log_kink(h(1),dt),log_kink(h(2),dt)]
     ! Sweep-local cache. The suffix contains only unvisited slices. The
     ! rolling prefix is advanced exactly once with the final accepted B_t.
     n=size(P,1); particles=size(P,2); nt=size(z,2)
@@ -266,7 +270,7 @@ contains
           delta_kinks=0
           if (t>1) delta_kinks=delta_kinks+z(a,t)*z(a,t-1)
           if (t<nt) delta_kinks=delta_kinks+z(a,t)*z(a,t+1)
-          gate=min(0._dp,delta_kinks*logtanh)
+          gate=min(0._dp,delta_kinks*logtanh(2-mod(a,2)))
           call draw(u)
           if (status/=0) return
           logu=log(u)

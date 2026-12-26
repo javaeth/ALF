@@ -7,14 +7,16 @@ import subprocess
 import numpy as np
 from smoke import INPUTS, ROOT, NAMES, scalar
 
-# lattice, p per spin, g, h, dt, Theta, slice
+# lattice, p per spin, g, (h>, h<), dt, Theta, slice
 FULL, SYMM, ASYM = 'FullExponential=.true.', 'Symm=.true.', 'Symm=.false.'
 CASES = {
-    'free': ('Triangular', 1, 0., .55, .25, .25, FULL),
-    'square': ('Square', 1, .8, .55, .25, .25, FULL),
-    'triangle': ('Triangular', 1, .8, .55, .25, .25, FULL),
-    'symmetric': ('Square', 1, .8, .55, .25, .25, SYMM),
-    'asymmetric': ('Square', 1, .8, .55, .25, .25, ASYM),
+    'free': ('Triangular', 1, 0., (.55, .55), .25, .25, FULL),
+    'square': ('Square', 1, .8, (.55, .55), .25, .25, FULL),
+    'triangle': ('Triangular', 1, .8, (.55, .55), .25, .25, FULL),
+    'symmetric': ('Square', 1, .8, (.55, .55), .25, .25, SYMM),
+    'asymmetric': ('Square', 1, .8, (.55, .55), .25, .25, ASYM),
+    'unequal': ('Square', 1, .8, (.4, .9), .25, .25, SYMM),
+    'unequal_asym': ('Square', 1, .8, (.4, .9), .25, .25, ASYM),
 }
 CHAINS, WARM, BINS, SWEEPS, BLOCK = 4, 20, 240, 20, 10
 
@@ -33,7 +35,7 @@ def chain(task):
  Model='Z2_NH', Lattice_type='{geom}', L1=2, L2=2
 /
 &VAR_Z2_NH
- Ham_g={g}, Ham_h={h}, N_part={p}, Dtau={dt}, Theta={theta}, Projector=.true.,
+ Ham_g={g}, Ham_h_gt={h[0]}, Ham_h_lt={h[1]}, N_part={p}, Dtau={dt}, Theta={theta}, Projector=.true.,
  {slices}
 /
 &VAR_QMC
@@ -80,7 +82,9 @@ if __name__ == '__main__':
                'triangle': [-13.793972696580294, -.6610722346266326, -13.132900461953662],
                # split_reference.py square
                'symmetric': [-9.171205928, -.413521083, -8.757684844],
-               'asymmetric': [-9.154019880, -.401243900, -8.752775980]}
+               'asymmetric': [-9.154019880, -.401243900, -8.752775980],
+               'unequal': [-10.7542601148, -.399259819344, -10.3550002954],
+               'unequal_asym': [-10.7560705437, -.400281646841, -10.3557888969]}
     args.directory.mkdir()
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(chain, [(args.directory, case, i) for case in CASES for i in range(CHAINS)]))

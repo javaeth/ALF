@@ -10,7 +10,8 @@
 ! The symmetric product differs from exp(-dt K) at O(dt**3) per slice, i.e.
 ! O(dt**2) at fixed projection time, the order of the transverse-field
 ! splitting. The asymmetric product differs at O(dt**2) per slice, which leaves
-! O(dt) in quantities that change sign when the two fields are exchanged.
+! O(dt) in quantities that change sign when the two fields are exchanged, and in
+! all quantities if the transverse fields of > and < differ.
 !
 ! The value of the splitting counts how often a bond enters the slice. A flip
 ! in bond b changes B by a matrix U diag(D,..) V^T of rank at most r, twice this

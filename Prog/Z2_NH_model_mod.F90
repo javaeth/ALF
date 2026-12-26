@@ -150,35 +150,37 @@ contains
   end subroutine incident_fields
 
   ! energies are TOTAL (not per-site) total, kinetic, transverse energies.
+  ! h holds the transverse fields of > and <.
   subroutine measure_midpoint(z,bonds,coupling,h,dt,G,energies,density)
     integer, intent(in) :: z(:,:),bonds(:,:)
-    real(dp), intent(in) :: coupling,h,dt,G(:,:)
+    real(dp), intent(in) :: coupling,h(2),dt,G(:,:)
     real(dp), intent(out) :: energies(3),density
-    integer :: cut,b,i,j,a,n
-    real(dp) :: x,sechx,tanhx,zi,zj,ekin,etrans,ratio
+    integer :: cut,b,i,j,a,n,s
+    real(dp) :: x(2),sechx(2),tanhx,zi,zj,ekin,etrans,ratio
     n=size(G,1); cut=size(z,2)/2
     x=dt*h
     sechx=2._dp*exp(-x)/(1._dp+exp(-2._dp*x))
-    tanhx=tanh(x)
     ekin=0._dp; etrans=0._dp
     do b=1,size(bonds,2)
       i=bonds(1,b); j=bonds(2,b)
-      zi=0.5_dp*real(z(2*b-1,cut)+z(2*b-1,cut+1),dp)*sechx
-      zj=0.5_dp*real(z(2*b,cut)+z(2*b,cut+1),dp)*sechx
+      zi=0.5_dp*real(z(2*b-1,cut)+z(2*b-1,cut+1),dp)*sechx(1)
+      zj=0.5_dp*real(z(2*b,cut)+z(2*b,cut+1),dp)*sechx(2)
       ! i /= j, so D_ji=-G_ji and D_ij=-G_ij.
       ekin=ekin-2._dp*coupling*(zi*G(j,i)+zj*G(i,j))
     end do
-    if (h>0._dp) then
+    do s=1,2
+      if (h(s)<=0._dp) cycle
+      tanhx=tanh(x(s))
       ratio=1._dp
-      if (x>sqrt(epsilon(x))) ratio=x/tanhx
-      do a=1,size(z,1)
+      if (x(s)>sqrt(epsilon(x))) ratio=x(s)/tanhx
+      do a=s,size(z,1),2
         if (z(a,cut)==z(a,cut+1)) then
-          etrans=etrans-h*tanhx
+          etrans=etrans-h(s)*tanhx
         else
           etrans=etrans-ratio/dt
         end if
       end do
-    end if
+    end do
     density=0._dp
     do i=1,n
       density=density+1._dp-G(i,i)

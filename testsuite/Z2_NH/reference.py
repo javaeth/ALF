@@ -37,7 +37,10 @@ def kinetic(n, edges, signs, g):
 
 
 def fixed_history(n, edges, z, p, g, h, dt):
-    """Direct unscaled products, independent of production stabilization."""
+    """Direct unscaled products, independent of production stabilization.
+
+    h is one transverse field or the pair (h>, h<)."""
+    h = np.resize(h, 2*len(edges)).astype(float)
     z = np.asarray(z)
     m, fields = z.shape
     assert m % 2 == 0 and fields == 2*len(edges)
@@ -51,24 +54,18 @@ def fixed_history(n, edges, z, p, g, h, dt):
         left = bt.T @ left
     overlap = left.T @ right
     sign, logdet = np.linalg.slogdet(overlap)
-    unlike = np.count_nonzero(z[1:] != z[:-1])
-    if sign == 0 or (h == 0 and unlike):
+    unlike = np.count_nonzero(z[1:] != z[:-1], axis=0)
+    if sign == 0 or np.any(unlike[h == 0]):
         return -np.inf, np.full(4, np.nan), np.full((n, n), np.nan)
     x = dt*h
     logcosh = np.logaddexp(x, -x)-np.log(2.)
-    gauge = fields*(x-np.log(2.)) + fields*(m-1)*logcosh
-    if unlike:
-        gauge += unlike*np.log(np.tanh(x))
+    gauge = np.sum(x-np.log(2.)+(m-1)*logcosh)
+    kinked = unlike > 0
+    gauge += unlike[kinked] @ np.log(np.tanh(x[kinked]))
     d = right @ np.linalg.solve(overlap, left.T)
-    if h == 0:
-        zbar = z[m//2-1]
-        trans = 0.
-    else:
-        s, t = z[m//2-1:m//2+1]
-        sech = 2*np.exp(-x)/(1+np.exp(-2*x))
-        zbar = (s+t)*.5*sech
-        trans = -np.sum(np.where(s == t, h*np.tanh(x),
-                                (x/np.tanh(x))/dt))
+    s, t = z[m//2-1:m//2+1]
+    zbar = (s+t)*np.exp(-x)/(1+np.exp(-2*x))
+    trans = -np.sum(h[s == t]*np.tanh(x[s == t]))-np.sum(h[s != t]/np.tanh(x[s != t]))
     kin = sum(2*g*(zbar[2*b]*d[j, i]+zbar[2*b+1]*d[i, j])
               for b, (i, j) in enumerate(edges))
     return gauge+2*logdet, np.array([kin+trans, kin, trans, 2*np.trace(d)/n]), np.eye(n)-d
@@ -322,7 +319,7 @@ def projection_check():
 
 
 def check_driver(driver):
-    """CLI stdin: N Nb M p; g h dt; Nb 1-based edges; M rows of F signs.
+    """CLI stdin: N Nb M p; g h> h< dt; Nb 1-based edges; M rows of F signs.
 
     stdout: absolute logW, total, kinetic, transverse, density, then N*N
     Green entries in Fortran column-major order. Diagnostics must use stderr.
@@ -334,10 +331,13 @@ def check_driver(driver):
         edges = periodic_edges(2, 3, lattice)
         fields = 2*len(edges)
         for p, g, h in [(0, .8, .55), (1, -.8, .55), (2, .8, 1e-9),
-                        (3, .8, 3.), (6, .8, .55), (2, .8, 0.)]:
+                        (3, .8, 3.), (6, .8, .55), (2, .8, 0.),
+                        (2, .8, (.4, .9)), (3, -.8, (2., .1)), (2, .8, (0., .7)), (2, .8, (.7, 0.))]:
             z = rng.choice([-1, 1], size=(6, fields))
-            if h == 0:
-                z[:] = z[0]
+            pair = np.resize(h, 2).astype(float)
+            for s in range(2):
+                if pair[s] == 0:
+                    z[:, s::2] = z[0, s::2]
             expected_log, expected_obs, expected_green = fixed_history(n, edges, z, p, g, h, .125)
             # Flip a star through all times: W and energy invariant, G covariant.
             star = np.array([i == 0 or j == 0 for i, j in edges for _ in range(2)])
@@ -351,7 +351,7 @@ def check_driver(driver):
             np.testing.assert_allclose(star_green, gauge[:, None]*expected_green*gauge[None, :], atol=2e-10)
             for history in [z, flipped]:
                 logw, obs, green = fixed_history(n, edges, history, p, g, h, .125)
-                payload = [f"{n} {len(edges)} {len(history)} {p}", f"{g:.17g} {h:.17g} .125"]
+                payload = [f"{n} {len(edges)} {len(history)} {p}", f"{g:.17g} {pair[0]:.17g} {pair[1]:.17g} .125"]
                 payload += [f"{i+1} {j+1}" for i, j in edges]
                 payload += [" ".join(map(str, row)) for row in history]
                 result = subprocess.run([driver], input="\n".join(payload)+"\n", text=True,
