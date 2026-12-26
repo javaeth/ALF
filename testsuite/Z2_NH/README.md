@@ -13,7 +13,7 @@ make -j6 all
 lattice=Triangular
 run=$(mktemp -d)
 cp "Scripts_and_Parameters_files/Z2_NH/$lattice/parameters" Scripts_and_Parameters_files/Start/seeds "$run/"
-(cd "$run" && "$ALF_DIR/Prog/ALF.out" && "$ALF_DIR/Analysis/ana.out" Ener_scal Kin_scal Trans_scal Density_scal)
+(cd "$run" && "$ALF_DIR/Prog/ALF.out" && "$ALF_DIR/Analysis/ana.out" Ener_scal Kin_scal X_scal Density_scal)
 ```
 
 The two-bin examples check the installation. For estimates, increase NBin and NSweep, discard warm-up with N_skip, and choose N_rebin from the autocorrelation time. In MPI mode use independent chains and a seed per rank. To resume, run ALF's `out_to_in.sh` in the directory of the run and start ALF again, as for every other model. The run stops if geometry, filling or slice count differ from the record in `confout_z2.meta`, which stays in place. To continue in a new directory copy this file together with the `confin_<rank>` files. Without it the run starts, but the dimensions are not checked and `info` says so. Keep couplings, time step, Symm and FullExponential identical for a continuation. Text checkpoints do not record them.
@@ -34,13 +34,15 @@ To run several parameter sets in one job, for example a scan in h, configure ALF
 | Beta | Measurement window between the two projections, default 0. Beta/Dtau must be an even integer. It is the longest time of the [time-displaced observables](#time-displaced-observables). Equal-time observables stay at the midpoint and are then projected by Theta + Beta/2. |
 | Projector, N_SUN | Use T, 2. Keep Sequential enabled and generic update schemes disabled. |
 | Ltau | In `&VAR_QMC`. 1 measures the time-displaced observables once per sweep and requires Beta > 0 and `FullExponential=.false.`. 0 switches them off. |
-| Ener, Kin, Trans, Density | Total energy, total hopping energy, total transverse energy and density per site. The sign is +1. |
+| Ener, Density | Total energy and density per site. The sign is +1. |
+| Kin | Total hopping energies of the terms with Z^> and with Z^<, in this order. |
+| X | Means of X^> and of X^< over the bonds, in this order. |
 | Spin, Pair, DensityDensity | Equal-time spin, on-site pair and full density correlations at every real-space displacement. |
-| Flux, Gauss, RelativeZ | Oriented elementary fluxes, local Gauss insertion and the mean product of the two bond fields. |
+| W, Gauss, RelativeZ | Elementary loops of Z^> and of Z^<, local Gauss insertion and the mean product of the two bond fields. |
 | GreenGtTau, GreenLtTau, PairTau | Time-displaced nearest-neighbor propagators, only for Ltau=1. |
-| Bond, BondBond, FluxFlux | Directional hopping means and full equal-time real-space correlations of ordered bonds and oriented loops. See [component order and normalization](../Z2/README.md#bond-and-plaquette-products). |
+| WW | Triangular lattice only. Full equal-time real-space correlations of the loops in W. See [component order and normalization](../Z2/README.md#bond-and-plaquette-products). |
 
-See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for definitions, component order and exact finite-step checks. For text output, run `"$ALF_DIR/Analysis/ana.out" Spin_scal Pair_scal DensityDensity_scal Flux_scal Gauss_scal RelativeZ_scal Bond_scal BondBond_scal FluxFlux_scal` in the output directory.
+See the [shared midpoint measurements](../Z2/README.md#midpoint-observables) for definitions, component order and exact finite-step checks. For text output, run `"$ALF_DIR/Analysis/ana.out" Spin_scal Pair_scal DensityDensity_scal W_scal Gauss_scal RelativeZ_scal` in the output directory, plus `WW_scal` on the triangular lattice.
 
 Each sweep visits every directed field at each time slice in sequence. It proposes a single sign flip with probability 1/2 at each visit. Sampling requires **h^> > 0 and h^< > 0** because a single flip cannot connect the allowed static histories at h=0. At small positive h, track midpoint signs and compare independent starts to detect freezing. The exact fixed-history evaluator still accepts h=0.
 
@@ -54,8 +56,23 @@ Every bond b = (i,j), with j the neighbor of i along a1, a2 or a2−a1, carries 
 
 * `Ham_h_gt` is h^>. It flips Z^>, the odd rows of the field array. `Ham_h_lt` is h^< and flips Z^<, the even rows.
 * The Gauss law, the trial state and the positive weight det² do not depend on the two values. Both must be positive, because a single flip cannot change a field that is constant in time.
-* Exchanging the two fields on every bond gives S H(h^>,h^<) S⁻¹ = H(h^<,h^>)†. An inversion of the lattice also exchanges them. Hence (h^>,h^<) and (h^<,h^>) have the same energy, `Kin` and `Trans`, up to the bond-order error of `Symm=.false.`. For h^> ≠ h^< inversion is broken, and quantities odd under the exchange, such as the difference of the two directed hops on a bond, can be nonzero.
-* `Trans` is the sum of both transverse terms. `Bond` sums both directed hops of a bond.
+* Exchanging the two fields on every bond gives S H(h^>,h^<) S⁻¹ = H(h^<,h^>)†. An inversion of the lattice also exchanges them. Hence (h^>,h^<) and (h^<,h^>) have the same energy and exchanged components in `Kin`, `X` and `W`, up to the bond-order error of `Symm=.false.`. For h^> ≠ h^< inversion is broken, and quantities odd under the exchange, such as the difference of the two directed hops on a bond, can be nonzero.
+
+### Observables of each field
+
+| File | Components |
+|---|---|
+| Kin_scal | Kin^> = g Σ_b,σ ⟨Z_b^> c†_iσ c_jσ⟩ and Kin^< = g Σ_b,σ ⟨Z_b^< c†_jσ c_iσ⟩, totals over the lattice |
+| X_scal | ⟨X^>⟩ and ⟨X^<⟩, each (1/Nb) Σ_b ⟨X_b⟩ |
+| W_scal, square | W^>, W^< |
+| W_scal, triangular | up W^>, up W^<, down W^>, down W^< |
+| WW_scal, triangular only | (1/N) Σ_i ⟨W_a(i) W_b(i+r)⟩ for all pairs a, b of these loops |
+
+* W^s is the product of Z^s over the bonds of an elementary loop, the same field s on every bond. It is gauge invariant because a gauge transformation at a site flips Z^> and Z^< on all its bonds. Use the up and down triangles separately: a pattern with opposite signs on them cancels in their mean.
+* The square lattice has no WW. Its π-flux state has W = −1 on every plaquette and breaks no symmetry, so ⟨W⟩ shows it. On the triangular lattice the up and down triangles have opposite signs. At half filling the two such patterns are degenerate and average to zero in ⟨W⟩, so only WW can show this order.
+* The energy is `Ener` = Kin^> + Kin^< − Nb (h^> ⟨X^>⟩ + h^< ⟨X^<⟩).
+* With `Symm=.false.` the bond order makes Kin^> and Kin^< differ at order Dtau even for h^> = h^<. `Symm=.true.` keeps them equal.
+* Earlier versions wrote one component in `Kin_scal`, the sum of the two, and also `Bond_scal` and `BondBond_scal`. Start in a new directory instead of continuing such output. The files above also replace `Trans_scal`, `Flux_scal` and `FluxFlux_scal` of earlier versions. `Flux` contained the loops of the hopping signs in one direction of circulation, which mix Z^> and Z^<. The new loops cannot be computed from it. The mean `Trans` equals −Nb (h^> ⟨X^>⟩ + h^< ⟨X^<⟩).
 
 ## Time-displaced observables
 
@@ -73,7 +90,7 @@ with b_i the on-site pair of both spins. Fermion propagators are per spin. All a
 * **Time origin.** Time zero lies at Theta, in the middle of the transverse transfer between two slices, and the last time at Theta + Beta. Both are at least Theta away from the trial states. The window lengthens the history, so the sweep costs more by the factor 1 + Beta/(2 Theta).
 * **Estimator.** The bond field at time zero enters through its conditional mean, as in the equal-time observables. The propagator is the time-displaced Green function G(τ,0) of the fixed history, and the pair propagator is its square.
 * **Gauge charges.** Z_ij c†_i creates a state with Gauss eigenvalue −1 at site j until c_j(τ) removes it. The decay therefore gives the lowest energy with one more fermion and a static charge at j, relative to the ground state. The pair is gauge neutral.
-* **Check at τ = 0.** In the ground state −2 (GreenGtTau forward + GreenLtTau backward) equals `Bond`. `Pair` at the displacement +a equals PairTau backward, at −a forward. The two differ when h^> ≠ h^<.
+* **Check at τ = 0.** In the ground state −2 (GreenGtTau forward + GreenLtTau backward) equals the mean hop of one direction, (1/N) Σ_i Σ_σ ⟨Z^> c†_iσ c_jσ + Z^< c†_jσ c_iσ⟩. `Pair` at the displacement +a equals PairTau backward, at −a forward. The two differ when h^> ≠ h^<.
 * **Symmetry.** Inversion exchanges the fields and the orientations. GreenGtTau forward at (h^>,h^<) equals GreenLtTau backward at (h^<,h^>), up to the error of the bond order.
 * **Heavy tails.** PairTau is quadratic in the Green function and has the same rare large values as `Pair`. The fermion propagators are linear in it.
 
@@ -183,10 +200,10 @@ W is carried to the next slice and rebuilt every `Nwrap` slices, see [orbital st
 ### Checks
 
 * `test_split` compares both products with separately exponentiated bonds, verifies the order of the error per slice, and compares ratios, the updated W and the wrapped W with direct evaluation at zero, half and full filling.
-* `test_cycles` enumerates all two-slice histories. Its anchors come from `split_reference.py`, which evolves the many-body state on the full gauge-field space without determinants.
+* `test_cycles` enumerates all two-slice histories. Its anchors, with the hopping energy and X of each field, come from `split_reference.py`, which evolves the many-body state on the full gauge-field space without determinants.
 * `test_balance` replays a cached sweep against full rebuilds for every splitting, screening mode and `Nwrap` from 1 to 5.
 * `smoke.py` checks the default, the restarts and that the three settings differ.
-* `chains.py` compares Monte Carlo runs on a 2×2 square with `split_reference.py` for both products.
+* `chains.py` compares Monte Carlo runs on a 2×2 square with `split_reference.py` for both products, including `Kin`, `X`, `W` and `RelativeZ` at h^> ≠ h^<. `../Z2/measure_chains.py` checks `WW` on a 2×2 triangular lattice at h^> = h^<.
 
 ### Why the fixed-rank exponential update was excluded
 

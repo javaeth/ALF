@@ -50,6 +50,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   !#PARAMETERS END#
 
   integer :: probe_site
+  integer :: equal_time   ! number of observables before the time-displaced ones
   integer, allocatable :: displacement(:,:)
   type(Lattice) :: latt
   type(Unit_cell) :: cell
@@ -235,6 +236,7 @@ contains
     else
       call setup_z2_obs(Obs_scal,latt,L1,L2,cell%N_coord,bonds,.true.,displacement)
     endif
+    equal_time=size(Obs_scal)-merge(3,0,Ltau==1)
     probe_site=0
   end subroutine
 
@@ -245,10 +247,10 @@ contains
     integer :: status
     real(rk) :: gauss,inserted
     real(rk), allocatable :: work(:,:),hops(:,:,:)
-    integer, parameter :: equal_time=13   ! observables before the time-displaced ones
-    real(rk) :: values(4)
+    real(rk) :: energies(3),density,x_mean(2),kinetic(2)
     call require(Ntau==Ltrot/2,'Expected a midpoint measurement')
-    call measure_midpoint(z,bonds,Ham_g,[Ham_h_gt,Ham_h_lt],Dtau,real(GR(:,:,1),rk),values(1:3),values(4))
+    call measure_midpoint(z,bonds,Ham_g,[Ham_h_gt,Ham_h_lt],Dtau,real(GR(:,:,1),rk),energies,density, &
+                          x_mean,kinetic)
     ! Cycle through sites without drawing any Monte Carlo random numbers.
     probe_site=mod(probe_site,Ndim)+1
     allocate(work(Ndim,Ndim))
@@ -257,7 +259,7 @@ contains
     call require(status==0,'Gauss insertion failed')
     gauss=exp(inserted-log_weight)
     call record_z2_obs(Obs_scal(:equal_time),latt,cell%N_coord,bonds,displacement,z(:,Ntau:Ntau+1),[Ham_h_gt,Ham_h_lt]*Dtau, &
-                       real(GR(:,:,1),rk),values,gauss,Phase,Mc_step_weight,status)
+                       real(GR(:,:,1),rk),energies(1),kinetic,x_mean,density,gauss,Phase,Mc_step_weight,status)
     call require(status==0,'Nonfinite midpoint measurement')
     if (size(Obs_scal)==equal_time) return
     allocate(hops(2,size(bonds,2),0:Ltrot-2*Thtrot))

@@ -8,9 +8,10 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FILES = ROOT / 'Scripts_and_Parameters_files'
-OUTPUTS = ['Ener_scal', 'Kin_scal', 'Density_scal', 'Trans_scal', 'confout_0', 'confout_z2.meta',
-           'Spin_scal','Pair_scal','DensityDensity_scal','Gauss_scal','Flux_scal',
-           'Bond_scal','BondBond_scal','FluxFlux_scal']
+COMMON = ['confout_0', 'confout_z2.meta', 'Ener_scal', 'Kin_scal', 'Density_scal',
+          'Spin_scal', 'Pair_scal', 'DensityDensity_scal', 'Gauss_scal']
+ONLY = {'Z2': ['Trans_scal', 'Flux_scal', 'Bond_scal', 'BondBond_scal', 'FluxFlux_scal'],
+        'Z2_NH': ['X_scal', 'W_scal', 'RelativeZ_scal']}
 
 
 def initial_signs(model, lattice, seed):
@@ -21,6 +22,8 @@ def initial_signs(model, lattice, seed):
         run = Path(tmp)
         p = (FILES/model/lattice/'parameters').read_text()
         p = p.replace('Ham_h=0.55d0', 'Ham_g=0.d0, Ham_h=1.d-18')
+        p = p.replace('Ham_h_gt=0.55d0, Ham_h_lt=0.55d0', 'Ham_g=0.d0, Ham_h_gt=1.d-18, Ham_h_lt=1.d-18')
+        assert '1.d-18' in p
         p = p.replace('Theta=0.25d0', 'Theta=2.d0')
         p = p.replace('NSweep=3, NBin=2', 'NSweep=1, NBin=1')
         (run/'parameters').write_text(p)
@@ -41,7 +44,8 @@ def replay(model, lattice, workers):
         env = dict(os.environ, OMP_NUM_THREADS=str(workers), OMP_DYNAMIC='FALSE',
                    MKL_NUM_THREADS='1', OPENBLAS_NUM_THREADS='1', BLIS_NUM_THREADS='1')
         subprocess.run([ROOT / 'Prog/ALF.out'], cwd=run, env=env, check=True, timeout=90)
-        files = OUTPUTS + (['RelativeZ_scal'] if model=='Z2_NH' else [])
+        files = COMMON+ONLY[model]+(['WW_scal'] if (model, lattice)==('Z2_NH', 'Triangular') else [])
+        assert {f.name for f in run.glob('*_scal')} == {f for f in files if f.endswith('_scal')}
         values = {}
         for name in files:
             if not name.endswith('_scal'):
@@ -62,9 +66,17 @@ def replay(model, lattice, workers):
             assert abs(nn[0]-2/3-2*pair[0])<1e-10
             assert abs(spin[0]-(2/3-2*pair[0])/4)<1e-10
             assert abs(gauss[0]-1)<1e-10
-            bond,bb,ff = (values[k+'_scal'][b] for k in ('Bond','BondBond','FluxFlux'))
-            assert len(bond)==nd and len(bb)==9*nd**2 and len(ff)==9*nf**2
-            assert abs(9*sum(bond)-values['Kin_scal'][b][0])<1e-10
+            if model=='Z2':
+                bond,bb = values['Bond_scal'][b],values['BondBond_scal'][b]
+                assert len(bond)==nd and len(bb)==9*nd**2
+                assert abs(9*sum(bond)-values['Kin_scal'][b][0])<1e-10
+            else:
+                assert len(values['Kin_scal'][b])==len(values['X_scal'][b])==2 and len(values['W_scal'][b])==nf
+            ff = values.get('FluxFlux_scal',values.get('WW_scal'))
+            if ff is None:
+                continue   # Z2_NH on the square lattice
+            ff = ff[b]
+            assert len(ff)==9*nf**2
             for a in range(nf):
                 assert abs(ff[9*(nf+1)*a]-1)<1e-12
                 for c in range(nf):

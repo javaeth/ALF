@@ -6,7 +6,8 @@ from pathlib import Path
 import subprocess
 import numpy as np
 from displaced_reference import reference
-from smoke import INPUTS, ROOT, NAMES, scalar
+from smoke import INPUTS, ROOT, scalars
+from split_reference import split_observables
 
 # lattice, p per spin, g, (h>, h<), dt, Theta, slice
 FULL, SYMM, ASYM = 'FullExponential=.true.', 'Symm=.true.', 'Symm=.false.'
@@ -18,9 +19,12 @@ CASES = {
     'asymmetric': ('Square', 1, .8, (.55, .55), .25, .25, ASYM),
     'unequal': ('Square', 1, .8, (.4, .9), .25, .25, SYMM),
     'displaced': ('Square', 1, .8, (.4, .9), .25, .25, SYMM+', Beta=.5'),
+    # Longer steps and stronger hopping, where the loops W are large and differ.
+    'loops': ('Square', 1, 1.5, (.2, .6), 1., 1., SYMM),
     'unequal_asym': ('Square', 1, .8, (.4, .9), .25, .25, ASYM),
 }
 DISPLACED = ['GreenGtTau', 'GreenLtTau', 'PairTau']
+SPLIT = ['Kin', 'X', 'W', 'RelativeZ']   # observables of each field
 CHAINS, WARM, BINS, SWEEPS, BLOCK = 4, 20, 240, 20, 10
 
 
@@ -50,13 +54,15 @@ def chain(task):
 """)
     with (run/'stdout').open('w') as log:
         subprocess.run([ROOT/'Prog/ALF.out'], cwd=run, stdout=log, stderr=subprocess.STDOUT, check=True)
-    data = np.array([scalar(run/f'{obs}_scal') for obs in NAMES]).T
-    assert data.shape == (BINS+WARM, 4)
-    np.testing.assert_allclose(data[:, 3], 2*p/4, atol=1e-10)
-    np.testing.assert_allclose(data[:, 0], data[:, 1]+data[:, 2], atol=1e-10)
-    if 'Beta' in slices:
-        return np.hstack([vector(run/f'{obs}_scal')[WARM:] for obs in DISPLACED])
-    return data[WARM:, :3]
+    energy, kin_gt, kin_lt, x_gt, x_lt, density = np.array(scalars(run))
+    kin = kin_gt+kin_lt
+    assert len(energy) == BINS+WARM
+    np.testing.assert_allclose(density, 2*p/4, atol=1e-10)
+    trans = -(8 if geom == 'Square' else 12)*(h[0]*x_gt+h[1]*x_lt)
+    np.testing.assert_allclose(energy, kin+trans, atol=1e-10)
+    names = DISPLACED if 'Beta' in slices else SPLIT
+    return (np.array([energy, kin, trans]).T[WARM:],
+            np.hstack([vector(run/f'{obs}_scal')[WARM:] for obs in names]))
 
 
 def vector(path):
@@ -64,14 +70,17 @@ def vector(path):
     return np.array(rows, dtype=float)[:, 1:-1:2]
 
 
-def report_displaced(data, target):
+def report_vector(case, data, target):
+    """Compare every component. target maps the observables to their exact values."""
+    names, sizes = list(target), [len(v) for v in target.values()]
+    target = np.concatenate(list(target.values()))
     blocks = data.reshape(-1, BLOCK, data.shape[-1]).mean(axis=1)
     means = blocks.mean(axis=0)
     se = blocks.std(axis=0, ddof=1)/np.sqrt(len(blocks))
-    pull = (means-target)/se
-    for i, name in enumerate(DISPLACED):
-        k = slice(i*len(target)//3, (i+1)*len(target)//3)
-        print(json.dumps(dict(case='displaced', observable=name, mean=means[k].round(5).tolist(),
+    pull = (means-target)/np.maximum(se, 1e-12)
+    for i, name in enumerate(names):
+        k = slice(sum(sizes[:i]), sum(sizes[:i+1]))
+        print(json.dumps(dict(case=case, observable=name, mean=means[k].round(5).tolist(),
                               blocked_se=se[k].round(5).tolist(), reference=target[k].round(5).tolist(),
                               largest_pull=float(abs(pull[k]).max()))), flush=True)
     assert np.all(abs(pull) <= 5), pull
@@ -112,9 +121,15 @@ if __name__ == '__main__':
     with ThreadPoolExecutor(max_workers=8) as pool:
         results = list(pool.map(chain, [(args.directory, case, i) for case in CASES for i in range(CHAINS)]))
     for j, case in enumerate(CASES):
-        data = np.array(results[j*CHAINS:(j+1)*CHAINS])
+        energies, vectors = (np.array(part) for part in zip(*results[j*CHAINS:(j+1)*CHAINS]))
         if case == 'displaced':
             # Direction a1, then a2. Forward, then backward. tau = 0, 1, 2 slices.
-            report_displaced(data, reference('square', (.4, .9), True).reshape(-1))
-        else:
-            report(case, data, targets[case])
+            exact = reference('square', (.4, .9), True).reshape(3, -1)
+            report_vector(case, vectors, dict(zip(DISPLACED, exact)))
+            continue
+        if CASES[case][0] == 'Square':
+            _, _, g, h, dt, _, form = CASES[case]
+            energy, exact = split_observables({FULL: 'full', SYMM: 'symmetric', ASYM: 'asymmetric'}[form], h, g, dt)
+            np.testing.assert_allclose(targets.setdefault(case, energy), energy, atol=1e-8)
+            report_vector(case, vectors, exact)
+        report(case, energies, targets[case])

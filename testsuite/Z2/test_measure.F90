@@ -1,4 +1,4 @@
-! Orientation matters even when an ensemble has equal CW and CCW means.
+! Loops of Z^> and of Z^< are separate observables, also at temporal kinks.
 program test_measure
   use Lattices_v3, only: Lattice, Unit_cell, Clear_Lattice
   use Predefined_Lattices, only: Predefined_Latt
@@ -31,29 +31,34 @@ program test_measure
     enddo
     signs=1
     if (d==2) then
-      ! Two negative forward hops on one CCW path cancel. They occur
-      ! on different CW paths and each reverses one square.
+      ! Two negative Z^< on one square cancel. Each also reverses W^< of one
+      ! other square. W^> does not see them.
       signs(2)=-1
       signs(4*lat%nnlist(1,1,0))=-1
       call z2_flux(lat,d,.true.,signs(:36),flux(:2),rel,edges,delta,ff(:36))
-      if (maxval(abs(flux(:2)-[5.d0/9,1.d0]))>tol) error stop 'square CW/CCW'
+      if (maxval(abs(flux(:2)-[1.d0,5.d0/9]))>tol) error stop 'square W>, W<'
       if (abs(rel-7.d0/9)>tol) error stop 'relative sign'
     else
       signs(6)=-1
       call z2_flux(lat,d,.true.,signs,flux,rel,edges,delta,ff)
-      if (maxval(abs(flux-[1.d0,7.d0/9,7.d0/9,1.d0]))>tol) error stop 'triangle orientation'
+      if (maxval(abs(flux-[1.d0,7.d0/9,1.d0,7.d0/9]))>tol) error stop 'triangle W>, W<'
     endif
     c=1/cosh(0.4d0)
     signs=c
-    signs(1)=0 ! kink on the first reverse link
+    signs(1)=0 ! kink of Z^> on the first bond
     call z2_flux(lat,d,.true.,signs(:18*d),flux(:nf),rel,edges,delta,ff(:9*nf**2))
     do i=0,nf-1
       if (abs(ff(1+9*(nf+1)*i)-1)>tol) error stop 'W squared'
     enddo
     if (d==2) then
-      ! CW(i) and CCW(i-a2) share the kink. At +a2 they share a different link.
-      if (abs(ff(10+6)-c**6)>tol) error stop 'shared Z cancellation'
-      if (abs(ff(10+3)-7*c**6/9)>tol) error stop 'reversed displacement'
+      ! Neighboring W^> share one link. For one pair along a2 it is the kink,
+      ! which cancels. The kink sets 2 of 9 pairs to zero along a2, 4 along a1.
+      if (maxval(abs(ff([4,7])-7*c**6/9))>tol) error stop 'shared Z cancellation'
+      if (maxval(abs(ff([2,3])-5*c**6/9))>tol) error stop 'unshared kink'
+      if (maxval(abs(ff([5,6,8,9])-5*c**8/9))>tol) error stop 'distant loops'
+      ! W^> and W^< share no field, whatever the displacement.
+      if (maxval(abs(ff(10:27)-7*c**8/9))>tol) error stop 'W> W<'
+      if (maxval(abs(ff(29:36)-c**[6,6,6,8,8,6,8,8]))>tol) error stop 'W< W<'
     endif
     if (abs(rel-(1.d0-1.d0/(9*d))/cosh(0.4d0)**2)>tol) error stop 'relative kink insertion'
     deallocate(list,inv,cell%Orb_pos_p)
@@ -72,13 +77,13 @@ program test_measure
   if (maxval(abs(spin-[0.d0,.03d0,.03d0]))>tol) error stop 'spin contraction'
   if (maxval(abs(nn-[4.d0,4.12d0,4.12d0]))>tol) error stop 'density contraction'
 
-  ! One spin has ket |1> and bra <1|+0.4<3|. Only forward hops on
-  ! 1->2 and 2->3 survive the field insertion. Reversing their order
+  ! One spin has ket |1> and bra <1|+0.4<3|. Only the hops on 1->2 and
+  ! 2->3 have a nonzero field and connect them. Reversing their order
   ! kills the expectation. Average over three origins and two spins.
   ring=reshape([1,2,2,3,3,1],[2,3])
   mat=0
   mat(2,2)=1; mat(3,3)=1; mat(1,3)=-0.4d0
-  call z2_bond_products(ring,1,dr,.true.,[0.d0,1.d0,0.d0,1.d0,0.d0,0.d0],mat,means,bb)
+  call z2_bond_products(ring,1,dr,[1.d0,1.d0,0.d0],mat,means,bb)
   if (abs(bb(2))>tol.or.abs(bb(3)-0.8d0/3)>tol) error stop 'ordered bond contact'
 
   ! Negative control for Gauss. With no hopping the delocalized trial

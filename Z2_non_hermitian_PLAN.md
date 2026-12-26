@@ -65,6 +65,8 @@ The only time discretization is between the kinetic and transverse terms. The fu
 
 > **Second amendment, 26 December 2026.** `Ltau=1` with a window `Beta` measures time-displaced nearest-neighbor propagators. The history then has (2Θ + Beta)/Δτ slices and m remains its middle. Requirements of `Ltau=0` in this plan no longer apply to `Z2_NH`. See [time-displaced observables](testsuite/Z2_NH/README.md#time-displaced-observables).
 
+> **Third amendment, 26 December 2026.** `X_scal` with ⟨X^>⟩ and ⟨X^<⟩ per bond replaces the observable `Trans`, and loops of a single field replace the oriented fluxes. Where this plan checks Ener = Kin + Trans, use Ener = Kin − N_b(h^>⟨X^>⟩ + h^<⟨X^<⟩), where Kin is the sum of the two components of `Kin_scal`. See [observables of each field](testsuite/Z2_NH/README.md#observables-of-each-field).
+
 For one temporal link let $w(s',s)=\cosh x$ for equal signs and $\sinh x$ for opposite signs. With normalized trial states the contribution of a complete history is
 $$
  W(z)=2^{-F}e^{Fx}

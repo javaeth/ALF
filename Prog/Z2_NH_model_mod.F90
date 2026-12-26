@@ -150,23 +150,28 @@ contains
   end subroutine incident_fields
 
   ! energies are TOTAL (not per-site) total, kinetic, transverse energies.
-  ! h holds the transverse fields of > and <.
-  subroutine measure_midpoint(z,bonds,coupling,h,dt,G,energies,density)
+  ! h holds the transverse fields of > and <. x_mean holds the averages of X^> and
+  ! X^< over the bonds, so the transverse energy is -Nb sum(h*x_mean). A field
+  ! with h=0 has no estimator in a fixed history, its x_mean is set to zero.
+  subroutine measure_midpoint(z,bonds,coupling,h,dt,G,energies,density,x_mean,kinetic)
     integer, intent(in) :: z(:,:),bonds(:,:)
     real(dp), intent(in) :: coupling,h(2),dt,G(:,:)
     real(dp), intent(out) :: energies(3),density
+    real(dp), optional, intent(out) :: x_mean(2)    ! means of X^>, X^< over the bonds
+    real(dp), optional, intent(out) :: kinetic(2)   ! hopping energies with Z^>, Z^<
     integer :: cut,b,i,j,a,n,s
-    real(dp) :: x(2),sechx(2),tanhx,zi,zj,ekin,etrans,ratio
+    real(dp) :: x(2),sechx(2),tanhx,zi,zj,ekin(2),etrans,ratio
     n=size(G,1); cut=size(z,2)/2
     x=dt*h
     sechx=2._dp*exp(-x)/(1._dp+exp(-2._dp*x))
     ekin=0._dp; etrans=0._dp
+    if (present(x_mean)) x_mean=0._dp
     do b=1,size(bonds,2)
       i=bonds(1,b); j=bonds(2,b)
       zi=0.5_dp*real(z(2*b-1,cut)+z(2*b-1,cut+1),dp)*sechx(1)
       zj=0.5_dp*real(z(2*b,cut)+z(2*b,cut+1),dp)*sechx(2)
       ! i /= j, so D_ji=-G_ji and D_ij=-G_ij.
-      ekin=ekin-2._dp*coupling*(zi*G(j,i)+zj*G(i,j))
+      ekin=ekin-2._dp*coupling*[zi*G(j,i),zj*G(i,j)]
     end do
     do s=1,2
       if (h(s)<=0._dp) cycle
@@ -180,12 +185,17 @@ contains
           etrans=etrans-ratio/dt
         end if
       end do
+      if (present(x_mean)) then
+        a=count(z(s::2,cut)/=z(s::2,cut+1))   ! links with a kink at the cut
+        x_mean(s)=(real(size(bonds,2)-a,dp)*tanhx+real(a,dp)/tanhx)/real(size(bonds,2),dp)
+      end if
     end do
     density=0._dp
     do i=1,n
       density=density+1._dp-G(i,i)
     end do
     density=2._dp*density/real(n,dp)
-    energies=[ekin+etrans,ekin,etrans]
+    energies=[sum(ekin)+etrans,sum(ekin),etrans]
+    if (present(kinetic)) kinetic=ekin
   end subroutine measure_midpoint
 end module Z2_NH_model_mod

@@ -60,12 +60,13 @@ groups in `data.h5`. The existing `Density_scal` is still the mean filling.
 | `Spin_scal` | ⟨Sᶻᵢ Sᶻⱼ⟩ with Sᶻ = (n↑ − n↓)/2 |
 | `Pair_scal` | ⟨Δᵢ† Δⱼ⟩ with Δᵢ = cᵢ↓ cᵢ↑. The on-site value is double occupancy. |
 | `DensityDensity_scal` | Full ⟨nᵢ nⱼ⟩ for n = n↑ + n↓. Includes the on-site contact term and retains the disconnected part. |
-| `Flux_scal` | Mean product of Z along elementary loops. Square components are clockwise and counterclockwise. Triangular components give that pair for up triangles, then down triangles. For Z2 both orientations coincide. |
+| `Flux_scal` | Z2 only. Mean product of Z along elementary loops. Square components are clockwise and counterclockwise. Triangular components give that pair for up triangles, then down triangles. Both orientations coincide. |
+| `W_scal`, `WW_scal`, `X_scal` | Z2_NH only. Loops of Z^> and of Z^<, their products (triangular lattice only), and the bond means of X^> and X^<. They take the place of `Flux`, `FluxFlux` and `Trans`. `Kin` has one component for each field. See [observables of each field](../Z2_NH/README.md#observables-of-each-field). |
 | `Gauss_scal` | Local Gauss operator, cycling through one site per measurement without random draws. |
 | `RelativeZ_scal` | Z2_NH only. Mean product of the two opposite hopping signs on each bond. Z2 has only one field. |
-| `Bond_scal` | Translation-averaged hopping operator for each bond direction, with unit coefficient. |
-| `BondBond_scal` | Full ordered equal-time bond products for all direction pairs and cell displacements. |
-| `FluxFlux_scal` | Full equal-time plaquette products for all loop pairs and cell displacements. |
+| `Bond_scal` | Z2 only. Translation-averaged hopping operator for each bond direction, with unit coefficient. |
+| `BondBond_scal` | Z2 only. Full ordered equal-time bond products for all direction pairs and cell displacements. |
+| `FluxFlux_scal` | Z2 only. Full equal-time plaquette products for all loop pairs and cell displacements. |
 
 For the first three rows, average over translations at fixed displacement
 rᵢ − rⱼ = dx a₁ + dy a₂. Wrap dx and dy into [0,L1) and [0,L2).
@@ -90,11 +91,11 @@ unconstrained calculation would favor.
 For the bond from site i to its positive neighbor j in direction μ, use
 
 \[
-B_{i,\mu}=\sum_\sigma (Z^>_{ij}c^\dagger_{i\sigma}c_{j\sigma}
-                     +Z^<_{ij}c^\dagger_{j\sigma}c_{i\sigma}).
+B_{i,\mu}=\sum_\sigma Z_{ij}(c^\dagger_{i\sigma}c_{j\sigma}
+                     +c^\dagger_{j\sigma}c_{i\sigma}).
 \]
 
-In Z2 both terms use the same field. The directional means obey
+Bond and BondBond exist only for Z2. The directional means obey
 `Kin = Ham_g * N * sum(Bond)`. For either O = B or O = W, each block stores
 
 \[
@@ -110,8 +111,9 @@ two remain distinct. Every identical-loop component at zero displacement is 1.
 
 | Output | Channels in order for square | Channels in order for triangular |
 |---|---|---|
-| Bond | a₁, a₂ | a₁, a₂, a₂−a₁ |
-| Flux | CW, CCW | up CW, up CCW, down CW, down CCW |
+| Bond (Z2) | a₁, a₂ | a₁, a₂, a₂−a₁ |
+| Flux (Z2) | CW, CCW | up CW, up CCW, down CW, down CCW |
+| W (Z2_NH) | W^>, W^<, no WW | up W^>, up W^<, down W^>, down W^< |
 
 Both triangle types use the same rhombus origin i. The up triangle contains
 i, i+a₁ and i+a₂. The down triangle uses i+a₁+a₂ in place of i.
@@ -119,7 +121,7 @@ For K channels, the zero-based index is
 `((a*K + b)*L2 + dy)*L1 + dx`. The info file lists one-based ranges for
 each block. A flat real bin of either product reshapes in NumPy as
 `values.reshape(K, K, L2, L1)`. For connected correlations subtract the product
-of the two corresponding ensemble means from `Bond_scal` or `Flux_scal` in
+of the two corresponding ensemble means from `Bond_scal`, `Flux_scal` or `W_scal` in
 postprocessing, resampling all three quantities together for errors.
 
 ## Transfer and updates

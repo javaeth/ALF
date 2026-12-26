@@ -225,7 +225,7 @@ contains
     call require(status==0,'Gauss insertion failed')
     gauss=exp(2._rk*(inserted-reference))
     call record_z2_obs(Obs_scal,latt,cell%N_coord,bonds,displacement,z(:,Ntau:Ntau+1),[Ham_h*Dtau], &
-                       real(GR(:,:,1),rk),values,gauss,Phase,Mc_step_weight,status)
+                       real(GR(:,:,1),rk),values(1),values(2:2),values(3:3),values(4),gauss,Phase,Mc_step_weight,status)
     call require(status==0,'Nonfinite midpoint measurement')
   end subroutine
 end submodule ham_Z2_smod

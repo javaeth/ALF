@@ -6,7 +6,7 @@ program model_sampling_test
   integer, parameter :: dp=kind(0.d0)
   integer :: bonds(2,3),z(6,2),status,a,i
   integer, allocatable :: stars(:,:),counts(:)
-  real(dp) :: K(3,3),K2(3,3),P(3,1),green(3,3),energy(3),density,logw,expected,relative
+  real(dp) :: K(3,3),K2(3,3),P(3,1),green(3,3),energy(3),density,x_mean(2),kinetic(2),parts(2),logw,expected,relative
   bonds(:,1)=[1,2]; bonds(:,2)=[2,3]; bonds(:,3)=[3,1]
   z=1
   call make_trial(P)
@@ -82,16 +82,19 @@ program model_sampling_test
   z(1,1)=-1
   call evaluate_history(z,bonds,0.8_dp,[0.4_dp,0.8_dp],0.25_dp,P,logw,green,status)
   call check(status==0,'two fields evaluator')
-  call measure_midpoint(z,bonds,0.8_dp,[0.4_dp,0.8_dp],0.25_dp,green,energy,density)
+  call measure_midpoint(z,bonds,0.8_dp,[0.4_dp,0.8_dp],0.25_dp,green,energy,density,x_mean,kinetic)
   expected=-0.4_dp*(2*tanh(0.1_dp)+1/tanh(0.1_dp))-2.4_dp*tanh(0.2_dp)
   call check(abs(energy(3)-expected)<1.e-13_dp,'transverse energy for two fields')
-  expected=0._dp
+  call check(abs(x_mean(1)-(2*tanh(0.1_dp)+1/tanh(0.1_dp))/3)<1.e-13_dp,'mean X of >')
+  call check(abs(x_mean(2)-tanh(0.2_dp))<1.e-13_dp,'mean X of <')
+  parts=0._dp
   do a=1,3
     ! The kink removes the first > hop. All other signs are +1.
-    if (a>1) expected=expected-1.6_dp*green(bonds(2,a),bonds(1,a))/cosh(0.1_dp)
-    expected=expected-1.6_dp*green(bonds(1,a),bonds(2,a))/cosh(0.2_dp)
+    if (a>1) parts(1)=parts(1)-1.6_dp*green(bonds(2,a),bonds(1,a))/cosh(0.1_dp)
+    parts(2)=parts(2)-1.6_dp*green(bonds(1,a),bonds(2,a))/cosh(0.2_dp)
   end do
-  call check(abs(energy(2)-expected)<1.e-13_dp,'kinetic energy for two fields')
+  call check(all(abs(kinetic-parts)<1.e-13_dp),'kinetic energies of > and <')
+  call check(abs(energy(2)-sum(parts))<1.e-13_dp,'kinetic energy for two fields')
 
 contains
   subroutine check(ok,message)

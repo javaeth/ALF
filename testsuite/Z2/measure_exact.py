@@ -55,6 +55,7 @@ def histories(model,lattice):
         forward = d in directions
         b = edges.index((i,j) if forward else (j,i))
         return 2*b+int(forward) if directed else b
+    # Z2: both orientations of a loop. Z2_NH: the loop of Z^>, then of Z^<.
     loops = [[] for _ in range(4 if tri else 2)]
     paths = [[(1,0),(0,1),(-1,0),(0,-1)]]
     if tri:
@@ -69,6 +70,8 @@ def histories(model,lattice):
                     dest = shift(v,*d)
                     loop.append(link(v,dest,d))
                     v = dest
+                if directed:
+                    loop = [2*(f//2)+orientation for f in loop]
                 assert v==start and len(set(loop))==len(loop)
                 loops[2*shape+orientation].append(loop)
     # Physical fields 2b and 2b+1 multiply hops into and out of the origin.
@@ -146,9 +149,17 @@ def reference(model,lattice,h):
         gauss.append(np.einsum('bij,bij,i,j->',left,twisted,parity,parity)/norm)
     np.testing.assert_allclose(gauss,1.,atol=2e-10,rtol=0.)
     result = dict(Spin=spin,Pair=pair,DensityDensity=nn,Flux=fields[:2 if lattice=='Square' else 4],Gauss=[np.mean(gauss)])
+    result.update(products(coords,edges,axis,loops,base,left,right,weights,norm))
     if model=='Z2_NH':
         result['RelativeZ'] = [fields[-1]]
-    result.update(products(coords,edges,axis,loops,base,left,right,weights,norm))
+        result['W'],ww = result.pop('Flux'),result.pop('FluxFlux')
+        if lattice=='Triangular':
+            result['WW'] = ww
+        # Equal fields: X^> and X^< have the same mean. Each axis holds two spins.
+        op = X/2
+        total = sum(np.sum(left.reshape(shape)*np.moveaxis(np.tensordot(op,right.reshape(shape),axes=(1,a)),0,a))
+                    for a in range(axes))
+        result['X'] = [total/norm/axes]*2
     return result
 
 
@@ -192,19 +203,24 @@ def products(coords,edges,axis,loops,base,left,right,weights,norm):
     nd = len(edges)//4
     nf = len(loops)
     means = np.zeros(nd)
+    kin = np.zeros(2)   # terms c_i^dagger c_j and c_j^dagger c_i, summed over the bonds
     bb = np.zeros((nd,nd,4))
     ff = np.zeros((nf,nf,4))
     for i,(x,y) in enumerate(coords):
         for mu in range(nd):
-            for fields,op in bonds[i*nd+mu]:
-                means[mu] += contract(op,fields)/4
+            for u,(fields,op) in enumerate(bonds[i*nd+mu]):
+                value = contract(op,fields)
+                kin[u] += value
+                means[mu] += value/4
         for j,(u,v) in enumerate(coords):
             r = (u-x)%2 + 2*((v-y)%2)
-            for mu,nu in itertools.product(range(nd),repeat=2):
+            for mu,nu in itertools.product(range(nd),repeat=2) if base==2 else ():
                 for f,A in bonds[i*nd+mu]:
                     for g,B in bonds[j*nd+nu]:
                         bb[mu,nu,r] += contract(A@B,f^g)/4
             for mu,nu in itertools.product(range(nf),repeat=2):
                 fields = set(loops[mu][i])^set(loops[nu][j])
                 ff[mu,nu,r] += (weights@gauge(fields))/norm/4
-    return dict(Bond=means,BondBond=bb.ravel(),FluxFlux=ff.ravel())
+    if base==3:
+        return dict(Kin=kin,FluxFlux=ff.ravel())
+    return dict(Kin=[sum(kin)],Bond=means,BondBond=bb.ravel(),FluxFlux=ff.ravel())

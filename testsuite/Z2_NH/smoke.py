@@ -8,17 +8,26 @@ from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[2]
 INPUTS = ROOT / 'Scripts_and_Parameters_files'
-NAMES = ['Ener', 'Kin', 'Trans', 'Density']
+NAMES = ['Ener', 'Kin', 'X', 'Density']
 
 
-def scalar(path):
-    results = []
+def columns(path):
+    """One list over the bins for every component of the observable."""
+    rows = []
     for line in path.read_text().splitlines():
-        count, value, imag, sign = re.split(r'[(),\s]+', line.strip())
-        assert int(count) == 2 and float(imag) == 0 and float(sign) == 1
-        assert math.isfinite(float(value))
-        results.append(float(value))
-    return results
+        count, *values, sign = re.split(r'[(),\s]+', line.strip())
+        assert len(values) == 2*(int(count)-1) and float(sign) == 1
+        assert all(float(v) == 0 for v in values[1::2])
+        assert all(math.isfinite(float(v)) for v in values[::2])
+        rows.append([float(v) for v in values[::2]])
+    return [list(c) for c in zip(*rows)]
+
+
+def scalars(run):
+    """Ener, Kin with Z^> and with Z^<, X^>, X^<, Density."""
+    out = [c for name in NAMES for c in columns(run/f'{name}_scal')]
+    assert len(out) == 6
+    return out
 
 
 def simulate(run, params, restart=None, failure=None, corrupt=False):
@@ -39,10 +48,16 @@ def simulate(run, params, restart=None, failure=None, corrupt=False):
         assert failure in proc.stdout and not (run/'Ener_scal').exists(), proc.stdout
         return
     assert proc.returncode == 0 and not (run/'RUNNING').exists(), proc.stdout
-    a = [scalar(run/f'{s}_scal') for s in NAMES]
+    a = scalars(run)
+    # Kin, X and W keep the fields > and < apart. Loop correlations are only
+    # needed for the staggered pattern of the triangular lattice.
+    assert not any((run/f'{s}_scal').exists() for s in ['Trans', 'Flux', 'FluxFlux', 'Bond', 'BondBond'])
+    assert (run/'WW_scal').exists() == ("'Triangular'" in params)
+    h = [float(re.search(rf'{key}=(\S+?)d0', params)[1]) for key in ('Ham_h_gt', 'Ham_h_lt')]
+    links = 9*(2 if "'Square'" in params else 3)
     assert all(len(v) == int(re.search(r'NBin=(\d+)', params)[1]) for v in a)
-    for total, kin, trans, density in zip(*a):
-        assert abs(total-kin-trans) < 1e-10
+    for total, kin_gt, kin_lt, x_gt, x_lt, density in zip(*a):
+        assert abs(total-kin_gt-kin_lt+links*(h[0]*x_gt+h[1]*x_lt)) < 1e-10
         assert abs(density-2/3) < 1e-11
     return a
 
@@ -84,7 +99,7 @@ def smoke(root, lattice):
     if analyzer.is_file():
         subprocess.run([analyzer, *[f'{s}_scal' for s in NAMES]], cwd=root/'full',
                        stdout=subprocess.PIPE, check=True, timeout=30)
-        for name, bins in zip(NAMES, original):
+        for name, bins in zip(['Ener', 'Density'], [original[0], original[5]]):
             lines = (root/'full'/f'{name}_scalJ').read_text().splitlines()
             assert abs(float(lines[2].split()[1])-sum(bins)/len(bins)) < 1e-10
     one = params.replace('NBin=2', 'NBin=1')
@@ -104,14 +119,12 @@ def smoke(root, lattice):
         assert (root/'default'/name).read_bytes() == (root/'first'/name).read_bytes()
     simulate(root/'joint', one.replace('GaugeScreen=.true.', 'GaugeScreen=.false.'))
     assert 'Local gauge screening enabled F' in ' '.join((root/'joint/info').read_text().split())
-    # Each field has its own transverse field. The hopping energy measured with
-    # the two different weights must agree with the sum of the measured bonds.
+    # Each field has its own transverse field and its own part of the hopping energy.
     split_fields = []
     for name, gt, lt in [('gt', 1.1, .55), ('lt', .55, 1.1)]:
         fields = one.replace('Ham_h_gt=0.55d0', f'Ham_h_gt={gt}d0').replace('Ham_h_lt=0.55d0', f'Ham_h_lt={lt}d0')
-        kin = simulate(root/f'fields_{name}', fields)[1]
-        bonds = re.split(r'[(),\s]+', (root/f'fields_{name}/Bond_scal').read_text().splitlines()[0].strip())
-        assert abs(kin[0]-9*sum(map(float, bonds[1:-1:2]))) < 1e-10
+        _, kin_gt, kin_lt, *_ = simulate(root/f'fields_{name}', fields)
+        assert kin_gt != kin_lt
         split_fields.append((root/f'fields_{name}/confout_0').read_bytes())
     assert len({*split_fields, (root/'first/confout_0').read_bytes()}) == 3
     for name in ['Ham_h_gt', 'Ham_h_lt']:
@@ -153,7 +166,7 @@ def smoke(root, lattice):
     fields = 36 if lattice == 'Square' else 54
     assert (root/'full/confout_z2.meta').read_text().split()[-2:] == [str(fields),'4']
     free = simulate(root/'free', one.replace('Ham_h_gt=', 'Ham_g=0.d0, Ham_h_gt='))
-    assert free[1] == [0.]
+    assert free[1] == free[2] == [0.]
     simulate(root/'bad_sign', one, root/'first', 'Expected real Ising signs', True)
     simulate(root/'bad_meta', one.replace('N_part=3','N_part=2'), root/'first', 'Incompatible checkpoint')
     for key, old, new in [('Ham_h_gt','0.55d0','-1.d0'), ('Ham_h_lt','0.55d0','-1.d0'), ('Projector','.true.','.false.'),
