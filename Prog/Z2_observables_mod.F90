@@ -28,15 +28,17 @@ contains
     character(64) :: channels(2*ndir)
     integer :: i,j,x,y,a,b,n,equal
     n=lat%N
-    equal=12
-    names=[character(64)::'Ener','Kin','Trans','Density', &
-           'Spin','Pair','Flux','Gauss','DensityDensity','Bond','BondBond','FluxFlux']
     if (directed) then
       ! Kin, X and W separately for the fields > and <. Only triangular lattices
       ! have WW: the pi-flux state is uniform in W on the square lattice, but
       ! staggered between up and down triangles.
-      equal=merge(11,10,ndir==3)
-      names(:11)=nh_equal
+      equal=size(nh_equal)
+      if (ndir==2) equal=equal-1
+      names(:equal)=nh_equal(:equal)
+    else
+      equal=size(names)
+      names=[character(64)::'Ener','Kin','Trans','Density', &
+             'Spin','Pair','Flux','Gauss','DensityDensity','Bond','BondBond','FluxFlux']
     endif
     allocate(obs(equal+merge(size(nh_tau),0,present(steps))),dr(n,n),label(n))
     call Obser_Vec_make(obs(1),1,names(1))
@@ -61,11 +63,12 @@ contains
     enddo
     call Obser_Vec_make(obs(5),n,names(5),description=label)
     call Obser_Vec_make(obs(6),n,names(6),description=label)
-    loops=[character(64)::'square CW','square CCW','','']
-    if (ndir==3) loops=[character(64)::'up CW','up CCW','down CW','down CCW']
     if (directed) then
       loops=[character(64)::'square W>','square W<','','']
       if (ndir==3) loops=[character(64)::'up W>','up W<','down W>','down W<']
+    else
+      loops=[character(64)::'square CW','square CCW','','']
+      if (ndir==3) loops=[character(64)::'up CW','up CCW','down CW','down CCW']
     endif
     call Obser_Vec_make(obs(7),2*(ndir-1),names(7),description=loops(:2*(ndir-1)))
     call Obser_Vec_make(obs(8),1,names(8))

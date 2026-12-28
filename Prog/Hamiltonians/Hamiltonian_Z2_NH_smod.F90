@@ -39,7 +39,7 @@ submodule (Hamiltonian_main) ham_Z2_NH_smod
   !logical :: Projector = .true.
   !logical :: Symm = .true.   ! Symmetric (T) or asymmetric (F) product of bond exponentials
   logical :: GaugeScreen = .true.
-  logical :: FullExponential = .false.   ! Reference: exponentiate the whole hopping, O(N^4), ignores Symm
+  logical :: FullExponential = .false.   ! Full hopping exponential, O(N^3) per proposal, ignores Symm
   integer :: N_part = -1   ! Explicit particles per spin
   real(kind=kind(0.d0)) :: Ham_g = 1.d0
   real(kind=kind(0.d0)) :: Ham_h_gt = 1.d0   ! h^>, transverse field of Z^> in Z^> c_i^dagger c_j, j = i + direction
@@ -219,7 +219,8 @@ contains
     enddo
     has_bins=any(present_text)
     if (has_bins) then
-      expected(:size(nh_equal))=.true.
+      ! WW is the last equal-time observable and exists only on triangular lattices.
+      expected(:size(nh_equal)-1)=.true.
       expected(size(nh_equal))=cell%N_coord==3
       expected(size(nh_equal)+1:)=get_Ltau()==1
       call require(all(present_text.eqv.expected),'Incomplete or incompatible Z2_NH observable files. Check the run directory.')

@@ -332,7 +332,7 @@ contains
     allocate(candidate(size(z,1),size(z,2)))
     if (screen) logtanh=[log_kink(h(1),dt),log_kink(h(2),dt)]
     ! Sweep-local cache. The suffix contains only unvisited slices. The
-    ! rolling prefix is advanced exactly once with the final accepted B_t.
+    ! rolling prefix advances with the accepted B_t only if another slice follows.
     n=size(P,1); particles=size(P,2); nt=size(z,2)
     scale=0._dp
     if (split) then
@@ -346,8 +346,10 @@ contains
           if (status/=0) return
           bra(:,:,(t-1)/nwrap+1)=row
         endif
-        call split_factors(z(:,t),theta,move%factor)
-        if (t>1) call times_slice(row,bonds,move%factor,scheme,'B')
+        if (t>1) then
+          call split_factors(z(:,t),theta,move%factor)
+          call times_slice(row,bonds,move%factor,scheme,'B')
+        endif
       enddo
     else
       allocate(left(n,particles,nt),right(n,particles),K(n,n),proposed(n,n))
@@ -449,7 +451,7 @@ contains
       if (split) then
         if (t==nt) call rebuild(transpose(P),.true.)   ! check the last interval
         if (status/=0) return
-        call times_slice(ket,bonds,move%factor,scheme,'T')
+        if (t<nt) call times_slice(ket,bonds,move%factor,scheme,'T')
       else
         if (t==nt.or.particles==0) cycle
         right=matmul(slices(:,:,t),right)

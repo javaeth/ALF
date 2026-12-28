@@ -63,7 +63,6 @@ contains
     if (lbound(Latt%nnlist,2)>minval(dx(1:ndir)) .or. ubound(Latt%nnlist,2)<1) return
     if (lbound(Latt%nnlist,3)>0 .or. ubound(Latt%nnlist,3)<1) return
     allocate(mapping(n))
-    mapping=[(i,i=1,n)]
     if (present(site_map)) then
       if (size(site_map)/=n) return
       if (any(site_map<1) .or. any(site_map>n)) return
@@ -71,6 +70,8 @@ contains
         if (count(site_map==i)/=1) return
       end do
       mapping=site_map
+    else
+      mapping=[(i,i=1,n)]
     end if
     allocate(bonds(2,n*ndir))
     do i=1,n
@@ -170,7 +171,7 @@ contains
       i=bonds(1,b); j=bonds(2,b)
       zi=0.5_dp*real(z(2*b-1,cut)+z(2*b-1,cut+1),dp)*sechx(1)
       zj=0.5_dp*real(z(2*b,cut)+z(2*b,cut+1),dp)*sechx(2)
-      ! For i /= j, D_ij = <c_i^dagger c_j> = -G_ji and D_ji = -G_ij.
+      ! For i /= j, <c_i^dagger c_j> = -G(j,i) and <c_j^dagger c_i> = -G(i,j).
       ekin=ekin-2._dp*coupling*[zi*G(j,i),zj*G(i,j)]
     end do
     do s=1,2

@@ -1,7 +1,6 @@
 ! Time-displaced nearest-neighbor propagators and local spin correlation: exact enumeration against
 ! displaced_reference.py, and long times against quadruple precision.
 program test_displaced
-  use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
   use Z2_NH_model_mod, only: make_trial
   use Z2_NH_sampling_mod, only: evaluate_history,displaced_hops
   use Z2_NH_split_mod, only: asymmetric_bonds,symmetric_bonds,split_factors,times_slice
